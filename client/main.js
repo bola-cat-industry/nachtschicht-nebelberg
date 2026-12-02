@@ -531,6 +531,44 @@ net.on(MSG.PINK_NIGHTMARE, (msg) => {
   }
 });
 
+// ======================== FLASHLIGHT POOL ========================
+// A fixed number of SpotLights for other players' flashlights, given to the
+// nearest ones each frame. A fixed count means no shader recompiles.
+const FLASHLIGHT_POOL = 3;
+const flashPool = [];
+const tmpA = new THREE.Vector3();
+const tmpB = new THREE.Vector3();
+function assignFlashlightPool(remotePlayers) {
+  if (flashPool.length === 0) {
+    for (let i = 0; i < FLASHLIGHT_POOL; i++) {
+      const s = new THREE.SpotLight(0xfff0cc, 0, 16, Math.PI / 5, 0.55, 1.5);
+      scene.add(s, s.target);
+      flashPool.push(s);
+    }
+  }
+  const lit = [];
+  for (const rp of remotePlayers) {
+    const av = remoteAvatars.get(rp.id);
+    if (!av || !av.userData.flashSpot.visible || !av.visible) continue;
+    av.userData.flashSpot.getWorldPosition(tmpA);
+    lit.push({ av, d: tmpA.distanceTo(controller.pos) });
+  }
+  lit.sort((a, b) => a.d - b.d);
+  flashPool.forEach((s, i) => {
+    const item = lit[i];
+    if (!item || item.d > 30) {
+      s.intensity = 0;
+      return;
+    }
+    const anchor = item.av.userData.flashSpot;
+    anchor.getWorldPosition(s.position);
+    anchor.userData.target.getWorldPosition(tmpB);
+    s.target.position.copy(tmpB);
+    s.color.copy(anchor.color);
+    s.intensity = 2.2;
+  });
+}
+
 // ======================== FATES ========================
 // Which fates hit a player: { bighead, disco, duckwalk, hideName, ... }.
 function fatesFx(playerId) {
@@ -1609,6 +1647,8 @@ function animate(now) {
       remoteAvatars.delete(id);
     }
   }
+
+  assignFlashlightPool(remotePlayers);
 
   voice.updateSpatialAudio(me || controller.pos, remotePlayers, latestWorld.doors);
   world.syncWorldState(latestWorld, controller.pos, cctvActive, dt);

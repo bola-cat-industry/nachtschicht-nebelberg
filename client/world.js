@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { litMaterial } from './materials.js';
 import {
   ROOMS,
   WALLS,
@@ -37,6 +38,14 @@ export class WorldScene {
     this.dropMeshes = new Map();
     this.saltMeshes = new Map();
     this.flareMeshes = new Map();
+    // Fixed pool of real point lights. Their number never changes, so three.js
+    // never recompiles shaders mid-game (each recompile was a visible hitch).
+    this.lightPool = [];
+    for (let i = 0; i < ROOM_LIGHT_POOL; i++) {
+      const l = new THREE.PointLight(0xffffff, 0, 16, 1.4);
+      this.scene.add(l);
+      this.lightPool.push(l);
+    }
     this.oilMeshes = new Map();
     this.civilianMeshes = new Map();
     this.entityMeshes = new Map();
@@ -62,7 +71,7 @@ export class WorldScene {
       const cx = (r.x1 + r.x2) * 0.5;
       const cz = (r.z1 + r.z2) * 0.5;
 
-      const floorMat = new THREE.MeshStandardMaterial({
+      const floorMat = litMaterial({
         map: this.tex[`floor_${r.surface}`] || this.tex.floor_wood,
         roughness: r.surface === 'water' ? 0.25 : 0.88,
       });
@@ -95,7 +104,7 @@ export class WorldScene {
       }
 
       // Ceiling (skip cutout above stairs on floor 0 & 1)
-      const ceilMat = new THREE.MeshStandardMaterial({ map: this.tex.ceiling, roughness: 0.95 });
+      const ceilMat = litMaterial({ map: this.tex.ceiling, roughness: 0.95 });
       const upperCutouts = FLOOR_CUTOUTS.filter(
         (c) => c.floor === r.floor + 1 && c.x1 >= r.x1 - 0.1 && c.x2 <= r.x2 + 0.1
       );
@@ -121,10 +130,9 @@ export class WorldScene {
         }
       }
 
-      // Room PointLight (optimized: toggled by floor/proximity at runtime)
-      const light = new THREE.PointLight(r.lightColor, r.lightIntensity, 16, 1.4);
-      light.position.set(cx, yFloor + 3.4, cz);
-      this.scene.add(light);
+      // Room light source. No THREE light per room: the light pool below
+      // renders only the nearest few (34 real lights made every pixel slow).
+      const light = { position: new THREE.Vector3(cx, yFloor + 3.4, cz), color: new THREE.Color(r.lightColor), intensity: r.lightIntensity };
       this.roomLights.push({
         light,
         roomId: r.id,
@@ -146,7 +154,7 @@ export class WorldScene {
     const wallMats = {};
     const getWallMat = (theme) => {
       if (!wallMats[theme]) {
-        wallMats[theme] = new THREE.MeshStandardMaterial({
+        wallMats[theme] = litMaterial({
           map: this.tex[`wall_${theme}`] || this.tex.wall_hotel,
           roughness: 0.9,
         });
@@ -165,7 +173,7 @@ export class WorldScene {
     }
 
     // 3. Stairs
-    const stepMat = new THREE.MeshStandardMaterial({ map: this.tex.floor_wood, roughness: 0.85 });
+    const stepMat = litMaterial({ map: this.tex.floor_wood, roughness: 0.85 });
     for (const st of STAIRS) {
       const n = st.steps;
       const totalDx = st.x2 - st.x1;
@@ -181,8 +189,8 @@ export class WorldScene {
     }
 
     // 4. Interactive Doors + German Door Plaques
-    const doorMat = new THREE.MeshStandardMaterial({ map: this.tex.door, roughness: 0.78 });
-    const secretMat = new THREE.MeshStandardMaterial({ map: this.tex.wall_hotel, roughness: 0.85 });
+    const doorMat = litMaterial({ map: this.tex.door, roughness: 0.78 });
+    const secretMat = litMaterial({ map: this.tex.wall_hotel, roughness: 0.85 });
     const breachCanvas = document.createElement('canvas');
     breachCanvas.width = 128;
     breachCanvas.height = 128;
@@ -211,7 +219,7 @@ export class WorldScene {
     bctx.fillRect(8, 82, 112, 12);
     const breachTex = new THREE.CanvasTexture(breachCanvas);
     breachTex.colorSpace = THREE.SRGBColorSpace;
-    const breachMat = new THREE.MeshStandardMaterial({ map: breachTex, roughness: 0.92 });
+    const breachMat = litMaterial({ map: breachTex, roughness: 0.92 });
 
     const secretRoomIds = new Set(['secret_passage', 'secret_crypt', 'secret_study']);
 
@@ -277,26 +285,26 @@ export class WorldScene {
   }
 
   buildDecorAndTerminals() {
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x452b18, roughness: 0.85 });
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0x5c6670, metalness: 0.6, roughness: 0.5 });
-    const bedMat = new THREE.MeshStandardMaterial({ color: 0xc2cbd1, roughness: 0.85 });
+    const woodMat = litMaterial({ color: 0x452b18, roughness: 0.85 });
+    const metalMat = litMaterial({ color: 0x5c6670, metalness: 0.6, roughness: 0.5 });
+    const bedMat = litMaterial({ color: 0xc2cbd1, roughness: 0.85 });
 
     // Realistic Lobby Reception Desk + Banker's Lamp + Key Rack
     const deskGroup = new THREE.Group();
     const deskTop = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.14, 1.35), woodMat);
     deskTop.position.y = 1.0;
-    const deskBody = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.94, 1.15), new THREE.MeshStandardMaterial({ color: 0x321d10, roughness: 0.9 }));
+    const deskBody = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.94, 1.15), litMaterial({ color: 0x321d10, roughness: 0.9 }));
     deskBody.position.y = 0.47;
-    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.35, 8), new THREE.MeshStandardMaterial({ color: 0xd4a938, metalness: 0.7 }));
+    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.35, 8), litMaterial({ color: 0xd4a938, metalness: 0.7 }));
     lampBase.position.set(-2.1, 1.24, 0.1);
-    const lampShade = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.18, 8), new THREE.MeshStandardMaterial({ color: 0x1b6636, emissive: 0x0c3318 }));
+    const lampShade = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.18, 8), litMaterial({ color: 0x1b6636, emissive: 0x0c3318 }));
     lampShade.position.set(-2.1, 1.44, 0.1);
     deskGroup.add(deskBody, deskTop, lampBase, lampShade);
     deskGroup.position.set(0, 0, 2.2);
     this.scene.add(deskGroup);
 
     // Chandeliers in Lobby, Dining, Ballroom
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xc99c38, metalness: 0.75, roughness: 0.3 });
+    const brassMat = litMaterial({ color: 0xc99c38, metalness: 0.75, roughness: 0.3 });
     const candleGlow = new THREE.MeshBasicMaterial({ color: 0xffe49c });
     [
       [0, 3.3, 3.0],
@@ -392,7 +400,7 @@ export class WorldScene {
         for (let k = -0.9; k <= 0.9; k += 0.28) {
           const bk = new THREE.Mesh(
             new THREE.BoxGeometry(0.18, 0.34, 0.3),
-            new THREE.MeshStandardMaterial({ color: bookColors[Math.abs(Math.round((k + r) * 5)) % bookColors.length] })
+            litMaterial({ color: bookColors[Math.abs(Math.round((k + r) * 5)) % bookColors.length] })
           );
           bk.position.set(k, 0.65 + r * 0.65, 0.22);
           shelf.add(bk);
@@ -409,7 +417,7 @@ export class WorldScene {
       frame.position.y = 0.45;
       const mattress = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.2, 1.0), bedMat);
       mattress.position.y = 0.62;
-      const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.12, 0.72), new THREE.MeshStandardMaterial({ color: 0xeaf0f2 }));
+      const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.12, 0.72), litMaterial({ color: 0xeaf0f2 }));
       pillow.position.set(0.75, 0.76, 0);
       bed.add(frame, mattress, pillow);
       bed.position.set(29.5, 0, z);
@@ -425,32 +433,32 @@ export class WorldScene {
       if (t.kind === 'vending') {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(1.3, 2.2, 0.9),
-          new THREE.MeshStandardMaterial({ color: 0x1c4a6b, emissive: 0x0a2538 })
+          litMaterial({ color: 0x1c4a6b, emissive: 0x0a2538 })
         );
         mesh.position.set(t.pos[0], t.pos[1] + 1.1, t.pos[2]);
       } else if (t.kind === 'polaroid_wall') {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(3.2, 2.0, 0.12),
-          new THREE.MeshStandardMaterial({ color: 0x3b2a1a })
+          litMaterial({ color: 0x3b2a1a })
         );
         mesh.position.set(t.pos[0], t.pos[1] + 1.8, t.pos[2]);
       } else if (t.kind === 'shift_board') {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(2.4, 1.6, 0.12),
-          new THREE.MeshStandardMaterial({ color: 0x1a2e22 })
+          litMaterial({ color: 0x1a2e22 })
         );
         mesh.position.set(t.pos[0], t.pos[1] + 1.8, t.pos[2]);
       } else if (t.kind === 'cctv') {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(1.8, 1.2, 0.9),
-          new THREE.MeshStandardMaterial({ color: 0x222c26, emissive: 0x104422 })
+          litMaterial({ color: 0x222c26, emissive: 0x104422 })
         );
         mesh.position.set(t.pos[0], t.pos[1] + 0.9, t.pos[2]);
       } else if (t.kind === 'piano') {
         mesh = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.95, 1.3), new THREE.MeshStandardMaterial({ color: 0x171414 }));
+        const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.95, 1.3), litMaterial({ color: 0x171414 }));
         body.position.y = 0.48;
-        const keys = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.32), new THREE.MeshStandardMaterial({ color: 0xf4efe2 }));
+        const keys = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.32), litMaterial({ color: 0xf4efe2 }));
         keys.position.set(0, 0.78, 0.65);
         mesh.add(body, keys);
         mesh.position.set(t.pos[0], t.pos[1], t.pos[2]);
@@ -458,7 +466,7 @@ export class WorldScene {
         mesh = new THREE.Group();
         const iron = new THREE.Mesh(
           new THREE.BoxGeometry(2.4, 2.6, 2.2),
-          new THREE.MeshStandardMaterial({ color: 0x3b2824, roughness: 0.75, metalness: 0.5 })
+          litMaterial({ color: 0x3b2824, roughness: 0.75, metalness: 0.5 })
         );
         iron.position.y = 1.3;
         const fire = new THREE.Mesh(
@@ -468,7 +476,7 @@ export class WorldScene {
         fire.position.set(0, 0.9, 1.06);
         const grate = new THREE.Mesh(
           new THREE.BoxGeometry(1.6, 0.1, 1.0),
-          new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.8 })
+          litMaterial({ color: 0x222222, metalness: 0.8 })
         );
         grate.position.set(0, 0.35, 1.45);
         mesh.add(iron, fire, grate);
@@ -476,7 +484,7 @@ export class WorldScene {
       } else if (t.kind === 'exit_door') {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(3.0, 2.8, 0.35),
-          new THREE.MeshStandardMaterial({ color: 0x541b1b, emissive: 0x220404 })
+          litMaterial({ color: 0x541b1b, emissive: 0x220404 })
         );
         mesh.position.set(t.pos[0], t.pos[1] + 1.4, t.pos[2]);
         this.exitDoorMesh = mesh;
@@ -486,13 +494,13 @@ export class WorldScene {
       } else if (t.kind === 'service_bell') {
         mesh = new THREE.Mesh(
           new THREE.CylinderGeometry(0.14, 0.18, 0.14, 10),
-          new THREE.MeshStandardMaterial({ color: 0xe6be53, metalness: 0.8 })
+          litMaterial({ color: 0xe6be53, metalness: 0.8 })
         );
         mesh.position.set(t.pos[0], t.pos[1] + 0.15, t.pos[2]);
       } else {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(0.9, 1.4, 0.5),
-          new THREE.MeshStandardMaterial({ color: 0x3b4954, emissive: 0x112233 })
+          litMaterial({ color: 0x3b4954, emissive: 0x112233 })
         );
         mesh.position.set(t.pos[0], t.pos[1] + 0.9, t.pos[2]);
       }
@@ -509,7 +517,7 @@ export class WorldScene {
     for (const cam of CCTV_CAMERAS) {
       const cMesh = new THREE.Mesh(
         new THREE.BoxGeometry(0.24, 0.18, 0.38),
-        new THREE.MeshStandardMaterial({ color: 0x222222 })
+        litMaterial({ color: 0x222222 })
       );
       cMesh.position.set(...cam.pos);
       cMesh.lookAt(...cam.lookAt);
@@ -517,9 +525,9 @@ export class WorldScene {
     }
 
     // Hiding Spots (Lockers, Wardrobes, Beds)
-    const lockerMat = new THREE.MeshStandardMaterial({ color: 0x3b4852, metalness: 0.4, roughness: 0.65 });
-    const wardMat = new THREE.MeshStandardMaterial({ color: 0x3f2616, roughness: 0.85 });
-    const hideBedMat = new THREE.MeshStandardMaterial({ color: 0xaab5bd, roughness: 0.8 });
+    const lockerMat = litMaterial({ color: 0x3b4852, metalness: 0.4, roughness: 0.65 });
+    const wardMat = litMaterial({ color: 0x3f2616, roughness: 0.85 });
+    const hideBedMat = litMaterial({ color: 0xaab5bd, roughness: 0.8 });
     for (const hs of HIDING_SPOTS) {
       const geo =
         hs.kind === 'bed'
@@ -538,7 +546,7 @@ export class WorldScene {
     }
 
     // Wall Light Switches
-    const swMat = new THREE.MeshStandardMaterial({ color: 0xe6dec8, emissive: 0x332b11 });
+    const swMat = litMaterial({ color: 0xe6dec8, emissive: 0x332b11 });
     for (const sw of LIGHT_SWITCHES) {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, 0.18), swMat);
       mesh.position.set(...sw.pos);
@@ -557,17 +565,17 @@ export class WorldScene {
       if (sp.kind === 'lockdown_btn') {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(0.24, 0.32, 0.24),
-          new THREE.MeshStandardMaterial({ color: 0xaa1111, emissive: 0x550000 })
+          litMaterial({ color: 0xaa1111, emissive: 0x550000 })
         );
       } else if (sp.kind === 'mirror') {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(1.1, 1.5, 0.08),
-          new THREE.MeshStandardMaterial({ color: 0x99aab5, metalness: 0.9, roughness: 0.15 })
+          litMaterial({ color: 0x99aab5, metalness: 0.9, roughness: 0.15 })
         );
       } else {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(0.7, 0.55, 0.55),
-          new THREE.MeshStandardMaterial({ color: 0x2a2f33, emissive: 0x334455 })
+          litMaterial({ color: 0x2a2f33, emissive: 0x334455 })
         );
       }
       mesh.position.set(...sp.pos);
@@ -668,6 +676,8 @@ export class WorldScene {
       }
     }
 
+    this.assignLightPool(playerPos, curFloor, isCctvMode, state);
+
     // 3. Sync Quest Props
     const seenProps = new Set();
     for (const pr of state.props || []) {
@@ -744,7 +754,7 @@ export class WorldScene {
         const isCab = cr.kind === 'weapon_cabinet';
         mesh = new THREE.Mesh(
           isCab ? new THREE.BoxGeometry(0.85, 1.5, 0.55) : new THREE.BoxGeometry(0.85, 0.85, 0.85),
-          new THREE.MeshStandardMaterial({
+          litMaterial({
             color: isCab ? 0x6b1d1d : 0x6e4d2c,
             emissive: isCab ? 0x220404 : 0x000000,
             roughness: 0.75,
@@ -794,8 +804,10 @@ export class WorldScene {
           new THREE.CylinderGeometry(0.05, 0.05, 0.28, 6),
           new THREE.MeshBasicMaterial({ color: 0xff3333 })
         );
-        const light = new THREE.PointLight(0xff3322, 3.5, 12, 1.4);
-        grp.add(stick, light);
+        // Flares glow via the light pool (see assignLightPool), not their own light.
+        const glow = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff5544 }));
+        glow.position.y = 0.16;
+        grp.add(stick, glow);
         grp.position.set(fl.x, fl.y, fl.z);
         this.dynamicGroup.add(grp);
         this.flareMeshes.set(fl.id, grp);
@@ -814,7 +826,7 @@ export class WorldScene {
       if (!this.oilMeshes.has(op.id)) {
         const mesh = new THREE.Mesh(
           new THREE.CylinderGeometry(0.95, 1.0, 0.03, 12),
-          new THREE.MeshStandardMaterial({ color: 0x111216, roughness: 0.15, metalness: 0.6 })
+          litMaterial({ color: 0x111216, roughness: 0.15, metalness: 0.6 })
         );
         mesh.position.set(op.x, op.y, op.z);
         this.dynamicGroup.add(mesh);
@@ -889,8 +901,8 @@ export class WorldScene {
 
   createCivilianMesh() {
     const grp = new THREE.Group();
-    const robeMat = new THREE.MeshStandardMaterial({ color: 0xe6d4a8, roughness: 0.85 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xedc8a8, roughness: 0.8 });
+    const robeMat = litMaterial({ color: 0xe6d4a8, roughness: 0.85 });
+    const skinMat = litMaterial({ color: 0xedc8a8, roughness: 0.8 });
     const hitBox = new THREE.Mesh(
       new THREE.BoxGeometry(0.7, 1.85, 0.55),
       new THREE.MeshBasicMaterial({ visible: false })
@@ -927,12 +939,12 @@ export class WorldScene {
 
   createDroppedItemMesh(itemId) {
     const g = new THREE.Group();
-    const metal = new THREE.MeshStandardMaterial({ color: 0x3a3f47, metalness: 0.75, roughness: 0.35 });
-    const wood = new THREE.MeshStandardMaterial({ color: 0x633b1e, roughness: 0.85 });
+    const metal = litMaterial({ color: 0x3a3f47, metalness: 0.75, roughness: 0.35 });
+    const wood = litMaterial({ color: 0x633b1e, roughness: 0.85 });
 
     if (itemId === 'pistol' || itemId === 'flare_gun') {
       const col = itemId === 'flare_gun' ? 0xcc2b2b : 0x3a3f47;
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.34), new THREE.MeshStandardMaterial({ color: col, metalness: 0.6 }));
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.34), litMaterial({ color: col, metalness: 0.6 }));
       bar.position.y = 0.08;
       const grp = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, 0.09), wood);
       grp.position.set(0, 0.01, 0.1);
@@ -948,18 +960,18 @@ export class WorldScene {
       const hdl = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.62, 6), wood);
       hdl.rotation.z = Math.PI / 2;
       hdl.position.y = 0.06;
-      const bld = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.2), new THREE.MeshStandardMaterial({ color: 0xb82828, metalness: 0.6 }));
+      const bld = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.2), litMaterial({ color: 0xb82828, metalness: 0.6 }));
       bld.position.set(0.24, 0.06, 0.06);
       g.add(hdl, bld);
     } else if (itemId === 'spellbook_chaos' || itemId === 'spellbook_cursed') {
       const col = itemId === 'spellbook_cursed' ? 0x6b121b : 0x451c78;
-      const cov = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.42), new THREE.MeshStandardMaterial({ color: col, emissive: 0x240836 }));
+      const cov = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.42), litMaterial({ color: col, emissive: 0x240836 }));
       cov.position.y = 0.06;
       const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.08), new THREE.MeshBasicMaterial({ color: itemId === 'spellbook_cursed' ? 0xff4455 : 0xd175ff }));
       orb.position.y = 0.18;
       g.add(cov, orb);
     } else if (itemId === 'medkit') {
-      const bx = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.28), new THREE.MeshStandardMaterial({ color: 0xf0f4f5 }));
+      const bx = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.28), litMaterial({ color: 0xf0f4f5 }));
       bx.position.y = 0.07;
       const cr1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.05), new THREE.MeshBasicMaterial({ color: 0xd92626 }));
       cr1.position.y = 0.15;
@@ -969,14 +981,14 @@ export class WorldScene {
     } else if (itemId === 'gas_can' || itemId === 'lighter_fuel') {
       const can = new THREE.Mesh(
         new THREE.BoxGeometry(0.24, 0.34, 0.18),
-        new THREE.MeshStandardMaterial({ color: itemId === 'gas_can' ? 0xc22323 : 0xd68924 })
+        litMaterial({ color: itemId === 'gas_can' ? 0xc22323 : 0xd68924 })
       );
       can.position.y = 0.17;
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 6), metal);
       cap.position.set(0.06, 0.36, 0);
       g.add(can, cap);
     } else if (itemId === 'blood_chalice' || itemId === 'cursed_trophy') {
-      const gold = new THREE.MeshStandardMaterial({ color: 0xe3b84c, metalness: 0.85, roughness: 0.25 });
+      const gold = litMaterial({ color: 0xe3b84c, metalness: 0.85, roughness: 0.25 });
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.09, 0.18, 8), gold);
       stem.position.y = 0.09;
       const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.05, 0.16, 8), gold);
@@ -985,7 +997,7 @@ export class WorldScene {
       liq.position.y = 0.31;
       g.add(stem, cup, liq);
     } else if (itemId === 'crypt_key') {
-      const gold = new THREE.MeshStandardMaterial({ color: 0xd4a446, metalness: 0.8, emissive: 0x332200 });
+      const gold = litMaterial({ color: 0xd4a446, metalness: 0.8, emissive: 0x332200 });
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.02, 6, 10), gold);
       ring.rotation.x = Math.PI / 2;
       ring.position.set(0, 0.08, -0.1);
@@ -993,13 +1005,13 @@ export class WorldScene {
       shaft.position.set(0, 0.08, 0.08);
       g.add(ring, shaft);
     } else if (itemId === 'soul_pouch') {
-      const bag = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshStandardMaterial({ color: 0x5cd9a6, emissive: 0x11442a }));
+      const bag = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), litMaterial({ color: 0x5cd9a6, emissive: 0x11442a }));
       bag.position.y = 0.14;
       g.add(bag);
     } else {
       const bx = new THREE.Mesh(
         new THREE.BoxGeometry(0.28, 0.18, 0.28),
-        new THREE.MeshStandardMaterial({ color: 0xe3b84c, emissive: 0x332200 })
+        litMaterial({ color: 0xe3b84c, emissive: 0x332200 })
       );
       bx.position.y = 0.09;
       g.add(bx);
@@ -1025,25 +1037,25 @@ export class WorldScene {
         const grp = new THREE.Group();
         const coffin = new THREE.Mesh(
           new THREE.BoxGeometry(0.9, 0.45, 2.0),
-          new THREE.MeshStandardMaterial({ color: 0x3d2417, roughness: 0.9 })
+          litMaterial({ color: 0x3d2417, roughness: 0.9 })
         );
         coffin.position.y = 0.22;
         const body = new THREE.Mesh(
           new THREE.BoxGeometry(0.45, 0.25, 1.35),
-          new THREE.MeshStandardMaterial({ color: 0x8a8275, roughness: 0.95 })
+          litMaterial({ color: 0x8a8275, roughness: 0.95 })
         );
         body.position.y = 0.5;
         const skull = new THREE.Mesh(
           new THREE.SphereGeometry(0.18, 8, 8),
-          new THREE.MeshStandardMaterial({ color: 0xd4cbb8 })
+          litMaterial({ color: 0xd4cbb8 })
         );
         skull.position.set(0, 0.58, -0.78);
         grp.add(coffin, body, skull);
         return grp;
       }
       const grp = new THREE.Group();
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.15, 0.65), new THREE.MeshStandardMaterial({ color: 0x6b4724, roughness: 0.8 }));
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.14, 0.7), new THREE.MeshStandardMaterial({ color: 0xd4a63d, metalness: 0.7 }));
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.15, 0.65), litMaterial({ color: 0x6b4724, roughness: 0.8 }));
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.14, 0.7), litMaterial({ color: 0xd4a63d, metalness: 0.7 }));
       trim.position.y = 0.52;
       grp.add(base, trim);
       return grp;
@@ -1058,7 +1070,7 @@ export class WorldScene {
     }
     if (pr.kind === 'pink_vinyl') {
       const grp = new THREE.Group();
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.18, 0.45), new THREE.MeshStandardMaterial({ color: 0xff66cc }));
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.18, 0.45), litMaterial({ color: 0xff66cc }));
       const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 12), new THREE.MeshBasicMaterial({ color: 0xffb3e6 }));
       disc.position.y = 0.11;
       grp.add(box, disc);
@@ -1066,7 +1078,7 @@ export class WorldScene {
     }
     if (pr.kind === 'secret_duck') {
       const grp = new THREE.Group();
-      const yell = new THREE.MeshStandardMaterial({ color: 0xffd500, emissive: 0x332200 });
+      const yell = litMaterial({ color: 0xffd500, emissive: 0x332200 });
       const body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), yell);
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), yell);
       head.position.set(0, 0.16, -0.08);
@@ -1078,13 +1090,13 @@ export class WorldScene {
     if (pr.kind === 'infected_node') {
       return new THREE.Mesh(
         new THREE.DodecahedronGeometry(0.45),
-        new THREE.MeshStandardMaterial({ color: 0xb82538, emissive: 0x440812 })
+        litMaterial({ color: 0xb82538, emissive: 0x440812 })
       );
     }
     if (pr.kind === 'distress_beacon') {
       return new THREE.Mesh(
         new THREE.BoxGeometry(0.5, 0.9, 0.4),
-        new THREE.MeshStandardMaterial({ color: 0xd9942b, emissive: 0x442200 })
+        litMaterial({ color: 0xd9942b, emissive: 0x442200 })
       );
     }
     const colMap = {
@@ -1095,8 +1107,38 @@ export class WorldScene {
     const color = colMap[pr.colorTag] || 0xd4a446;
     return new THREE.Mesh(
       new THREE.BoxGeometry(0.38, 0.38, 0.38),
-      new THREE.MeshStandardMaterial({ color, emissive: 0x241908 })
+      litMaterial({ color, emissive: 0x241908 })
     );
+  }
+
+  // Gives the pool lights to the brightest nearby sources on this floor:
+  // room lamps and burning flares. Everything else stays dark.
+  assignLightPool(playerPos, curFloor, isCctvMode, state) {
+    const cands = [];
+    for (const rl of this.roomLights) {
+      if (rl.light.intensity <= 0.01) continue;
+      if (!isCctvMode && rl.floor !== curFloor) continue;
+      const d = rl.light.position.distanceTo(playerPos);
+      cands.push({ pos: rl.light.position, color: rl.light.color, intensity: rl.light.intensity, distance: 16, score: d });
+    }
+    for (const fl of state.flares || []) {
+      const pos = FLARE_TMP.set(fl.x, fl.y + 0.3, fl.z);
+      const d = pos.distanceTo(playerPos);
+      if (d < 22) cands.push({ pos: pos.clone(), color: FLARE_COLOR, intensity: 3.5, distance: 12, score: d - 6 });
+    }
+    cands.sort((a, b) => a.score - b.score);
+    for (let i = 0; i < this.lightPool.length; i++) {
+      const l = this.lightPool[i];
+      const c = cands[i];
+      if (!c) {
+        l.intensity = 0;
+        continue;
+      }
+      l.position.copy(c.pos);
+      l.color.copy(c.color);
+      l.intensity = c.intensity;
+      l.distance = c.distance;
+    }
   }
 
   getAllInteractables() {
@@ -1116,6 +1158,9 @@ export class WorldScene {
 }
 
 const ROOM_MAP_LOOKUP = Object.fromEntries(ROOMS.map((r) => [r.id, r]));
+const ROOM_LIGHT_POOL = 6;
+const FLARE_COLOR = new THREE.Color(0xff3322);
+const FLARE_TMP = new THREE.Vector3();
 
 // Blood-red scrawl on a wall. Shows the code name, never what the spell does.
 function makeWallInscription(w) {

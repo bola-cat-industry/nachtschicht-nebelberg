@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { litMaterial } from './materials.js';
 import { PLAYER_COLORS } from '../shared/constants.js';
 
 function makeNametagSprite(name, y = 2.08) {
@@ -26,8 +27,8 @@ function makeNametagSprite(name, y = 2.08) {
 // It keeps a mouth that moves with the voice, so the rat can still talk.
 function buildRat(name) {
   const grp = new THREE.Group();
-  const fur = new THREE.MeshStandardMaterial({ color: 0x8f8478, emissive: 0x1a1410, roughness: 0.9 });
-  const pink = new THREE.MeshStandardMaterial({ color: 0xe8a0a8, roughness: 0.8 });
+  const fur = litMaterial({ color: 0x8f8478, emissive: 0x1a1410, roughness: 0.9 });
+  const pink = litMaterial({ color: 0xe8a0a8, roughness: 0.8 });
   const black = new THREE.MeshBasicMaterial({ color: 0x0a0a0a });
 
   const body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), fur);
@@ -86,29 +87,29 @@ function buildHatMesh(hatId) {
   if (hatId === 'cap') {
     const crown = new THREE.Mesh(
       new THREE.CylinderGeometry(0.24, 0.25, 0.14, 10),
-      new THREE.MeshStandardMaterial({ color: 0x1e2b45, roughness: 0.8 })
+      litMaterial({ color: 0x1e2b45, roughness: 0.8 })
     );
     const brim = new THREE.Mesh(
       new THREE.BoxGeometry(0.32, 0.03, 0.22),
-      new THREE.MeshStandardMaterial({ color: 0x131b2d, roughness: 0.8 })
+      litMaterial({ color: 0x131b2d, roughness: 0.8 })
     );
     brim.position.set(0, -0.05, -0.18);
     group.add(crown, brim);
   } else if (hatId === 'tinfoil') {
     const foil = new THREE.Mesh(
       new THREE.ConeGeometry(0.26, 0.36, 7),
-      new THREE.MeshStandardMaterial({ color: 0xcbd5df, metalness: 0.85, roughness: 0.25 })
+      litMaterial({ color: 0xcbd5df, metalness: 0.85, roughness: 0.25 })
     );
     foil.position.y = 0.08;
     group.add(foil);
   } else if (hatId === 'cone') {
     const cone = new THREE.Mesh(
       new THREE.ConeGeometry(0.24, 0.45, 8),
-      new THREE.MeshStandardMaterial({ color: 0xf26722, roughness: 0.6 })
+      litMaterial({ color: 0xf26722, roughness: 0.6 })
     );
     const base = new THREE.Mesh(
       new THREE.BoxGeometry(0.46, 0.04, 0.46),
-      new THREE.MeshStandardMaterial({ color: 0xf26722, roughness: 0.6 })
+      litMaterial({ color: 0xf26722, roughness: 0.6 })
     );
     base.position.y = -0.18;
     cone.position.y = 0.05;
@@ -116,22 +117,22 @@ function buildHatMesh(hatId) {
   } else if (hatId === 'nurse') {
     const cap = new THREE.Mesh(
       new THREE.BoxGeometry(0.34, 0.18, 0.22),
-      new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.7 })
+      litMaterial({ color: 0xf4f4f4, roughness: 0.7 })
     );
     const cross = new THREE.Mesh(
       new THREE.BoxGeometry(0.1, 0.1, 0.02),
-      new THREE.MeshStandardMaterial({ color: 0xc92a2a })
+      litMaterial({ color: 0xc92a2a })
     );
     cross.position.set(0, 0, -0.12);
     group.add(cap, cross);
   } else if (hatId === 'bellhop') {
     const pill = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.2, 0.16, 10),
-      new THREE.MeshStandardMaterial({ color: 0x8f1d22, roughness: 0.65 })
+      litMaterial({ color: 0x8f1d22, roughness: 0.65 })
     );
     const band = new THREE.Mesh(
       new THREE.CylinderGeometry(0.205, 0.205, 0.04, 10),
-      new THREE.MeshStandardMaterial({ color: 0xd4a938, metalness: 0.5 })
+      litMaterial({ color: 0xd4a938, metalness: 0.5 })
     );
     band.position.y = -0.05;
     group.add(pill, band);
@@ -142,9 +143,9 @@ function buildHatMesh(hatId) {
 export function createPlayerAvatar(playerData) {
   const root = new THREE.Group();
   const colObj = PLAYER_COLORS.find((c) => c.id === playerData.color) || PLAYER_COLORS[0];
-  const bodyMat = new THREE.MeshStandardMaterial({ color: colObj.hex, roughness: 0.75 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6c3a5, roughness: 0.8 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.9 });
+  const bodyMat = litMaterial({ color: colObj.hex, roughness: 0.75 });
+  const skinMat = litMaterial({ color: 0xe6c3a5, roughness: 0.8 });
+  const darkMat = litMaterial({ color: 0x16181d, roughness: 0.9 });
 
   // Torso
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.72, 0.34), bodyMat);
@@ -197,13 +198,15 @@ export function createPlayerAvatar(playerData) {
   arm.rotation.x = Math.PI * 0.35;
   root.add(arm);
 
-  // Remote player flashlight glow cone (cheap SpotLight)
-  const flashSpot = new THREE.SpotLight(0xfff0cc, 2.2, 16, Math.PI / 5, 0.55, 1.5);
+  // Flashlight anchor. The real SpotLight comes from a small shared pool in
+  // main.js (one light per avatar made everything slow with many players).
+  const flashSpot = new THREE.Object3D();
   flashSpot.position.set(0.36, 1.12, -0.35);
+  flashSpot.color = new THREE.Color(0xfff0cc);
   const spotTarget = new THREE.Object3D();
   spotTarget.position.set(0.36, 1.0, -5.0);
   root.add(flashSpot, spotTarget);
-  flashSpot.target = spotTarget;
+  flashSpot.userData.target = spotTarget;
 
   // Nametag
   const nametag = makeNametagSprite(playerData.name);
@@ -319,7 +322,7 @@ export function createEntityMesh(type) {
 
   if (type === 'horcher') {
     // Tall eyeless hound-humanoid with giant flared ears & wide jaw
-    const mat = new THREE.MeshStandardMaterial({ color: 0x3b2628, roughness: 0.85 });
+    const mat = litMaterial({ color: 0x3b2628, roughness: 0.85 });
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 1.5, 7), mat);
     body.position.y = 0.85;
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), mat);
@@ -332,23 +335,23 @@ export function createEntityMesh(type) {
     earR.rotation.z = -0.6;
     const jaw = new THREE.Mesh(
       new THREE.BoxGeometry(0.28, 0.16, 0.25),
-      new THREE.MeshStandardMaterial({ color: 0x801a1a })
+      litMaterial({ color: 0x801a1a })
     );
     jaw.position.set(0, 1.72, -0.2);
     g.add(body, head, earL, earR, jaw);
   } else if (type === 'portier') {
     // Tall shadowed bellhop statue with glowing brass buttons & pale mask
-    const coat = new THREE.MeshStandardMaterial({ color: 0x16141a, roughness: 0.9 });
+    const coat = litMaterial({ color: 0x16141a, roughness: 0.9 });
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.55, 0.36), coat);
     body.position.y = 0.85;
     const head = new THREE.Mesh(
       new THREE.BoxGeometry(0.38, 0.44, 0.36),
-      new THREE.MeshStandardMaterial({ color: 0xd9d2c5 })
+      litMaterial({ color: 0xd9d2c5 })
     );
     head.position.y = 1.88;
     const cap = new THREE.Mesh(
       new THREE.CylinderGeometry(0.2, 0.22, 0.18, 8),
-      new THREE.MeshStandardMaterial({ color: 0x691818 })
+      litMaterial({ color: 0x691818 })
     );
     cap.position.y = 2.18;
     const eyes = new THREE.Mesh(
@@ -361,12 +364,12 @@ export function createEntityMesh(type) {
     // Creepy small porcelain doll with oversized grin
     const dress = new THREE.Mesh(
       new THREE.ConeGeometry(0.32, 0.72, 7),
-      new THREE.MeshStandardMaterial({ color: 0x5c2345, roughness: 0.7 })
+      litMaterial({ color: 0x5c2345, roughness: 0.7 })
     );
     dress.position.y = 0.42;
     const head = new THREE.Mesh(
       new THREE.SphereGeometry(0.24, 8, 8),
-      new THREE.MeshStandardMaterial({ color: 0xf2e4dc })
+      litMaterial({ color: 0xf2e4dc })
     );
     head.position.y = 0.94;
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff2244 });
@@ -377,7 +380,7 @@ export function createEntityMesh(type) {
     g.add(dress, head, e1, e2);
   } else if (type === 'doppelgaenger') {
     // True skinwalker form: tall gaunt pale creature with split black maw
-    const skin = new THREE.MeshStandardMaterial({ color: 0x998e86, roughness: 0.9 });
+    const skin = litMaterial({ color: 0x998e86, roughness: 0.9 });
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 1.75, 7), skin);
     body.position.y = 0.92;
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), skin);
@@ -395,7 +398,7 @@ export function createEntityMesh(type) {
     g.add(body, head, maw, e1, e2);
   } else if (type === 'kreischer') {
     // Hunched rapid runner with glowing red eyes
-    const flesh = new THREE.MeshStandardMaterial({ color: 0x6b2828, roughness: 0.8 });
+    const flesh = litMaterial({ color: 0x6b2828, roughness: 0.8 });
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.9, 0.45), flesh);
     body.position.y = 0.65;
     body.rotation.x = 0.35;
@@ -409,7 +412,7 @@ export function createEntityMesh(type) {
     g.add(body, head, e1, e2);
   } else if (type === 'schlaechter') {
     // Hulking boss with glowing chest weak-point & cleaver
-    const suit = new THREE.MeshStandardMaterial({ color: 0x2c4234, roughness: 0.85 });
+    const suit = litMaterial({ color: 0x2c4234, roughness: 0.85 });
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.55, 0.56), suit);
     body.position.y = 0.85;
     const heart = new THREE.Mesh(
@@ -419,19 +422,19 @@ export function createEntityMesh(type) {
     heart.position.set(0, 1.05, -0.28);
     const head = new THREE.Mesh(
       new THREE.BoxGeometry(0.44, 0.44, 0.44),
-      new THREE.MeshStandardMaterial({ color: 0x8f7e6e })
+      litMaterial({ color: 0x8f7e6e })
     );
     head.position.y = 1.88;
     const cleaver = new THREE.Mesh(
       new THREE.BoxGeometry(0.1, 0.95, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 0.85 })
+      litMaterial({ color: 0xaaaaaa, metalness: 0.85 })
     );
     cleaver.position.set(0.54, 1.0, -0.3);
     cleaver.rotation.x = 0.5;
     g.add(body, heart, head, cleaver);
   } else if (type === 'daemon') {
     // Tall horned crimson-black demon summoned by Spellbook!
-    const skin = new THREE.MeshStandardMaterial({ color: 0x5c0f16, roughness: 0.7 });
+    const skin = litMaterial({ color: 0x5c0f16, roughness: 0.7 });
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.44, 1.85, 8), skin);
     body.position.y = 0.95;
     const chest = new THREE.Mesh(
@@ -441,7 +444,7 @@ export function createEntityMesh(type) {
     chest.position.set(0, 1.25, -0.24);
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.42, 0.38), skin);
     head.position.y = 2.08;
-    const hornMat = new THREE.MeshStandardMaterial({ color: 0x161214, roughness: 0.6 });
+    const hornMat = litMaterial({ color: 0x161214, roughness: 0.6 });
     const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.48, 6), hornMat);
     hornL.position.set(-0.2, 2.42, 0);
     hornL.rotation.z = 0.45;
@@ -456,7 +459,7 @@ export function createEntityMesh(type) {
     g.add(body, chest, head, hornL, hornR, e1, e2);
   } else {
     // Direktor: towering shadow figure with tall top-hat and glowing red monocle
-    const mat = new THREE.MeshStandardMaterial({ color: 0x0b0a0e, roughness: 0.95 });
+    const mat = litMaterial({ color: 0x0b0a0e, roughness: 0.95 });
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.52, 2.0, 8), mat);
     body.position.y = 1.0;
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 8), mat);
