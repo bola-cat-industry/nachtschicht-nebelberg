@@ -84,6 +84,17 @@ async function connect(key = KEY) {
   return client;
 }
 
+// Close code of a socket, or 'still open' if the server does not close it in time.
+function closeCode(ws, ms = 3000) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve('still open'), ms);
+    ws.once('close', (code) => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+  });
+}
+
 async function join(room, name, clientId, key = KEY) {
   const c = await connect(key);
   c.send('join_room', { roomCode: room, name, clientId });
@@ -239,12 +250,21 @@ describe('robustness', () => {
 
   test('a flooding connection gets dropped, the server stays up', async () => {
     const c = await connect();
-    const closed = new Promise((resolve) => c.ws.once('close', (code) => resolve(code)));
+    const closed = closeCode(c.ws);
     for (let i = 0; i < 1000; i++) c.send('chat_message', { text: 'spam' });
     assert.equal(await closed, 1008);
 
     const other = await connect();
     other.close();
+  });
+
+  test('a few large frames in a row hit the byte limit', async () => {
+    const c = await connect();
+    const closed = closeCode(c.ws);
+    // 10 frames of 200 kB: far below the message limit, far above the byte budget.
+    const big = 'x'.repeat(200 * 1024);
+    for (let i = 0; i < 10; i++) c.ws.send(big);
+    assert.equal(await closed, 1008);
   });
 
   test('chat messages are rate limited per player', async () => {
