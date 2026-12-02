@@ -1,0 +1,608 @@
+import {
+  ROOMS,
+  ROOM_MAP,
+  DOORWAYS,
+  HIDING_SPOTS,
+  getRoomCenter,
+  getRoomAt,
+  findPath,
+  hasLineOfSight,
+  getFloorFromY,
+  getFloorY,
+} from '../shared/mapData.js';
+import { ENTITY_META } from '../shared/constants.js';
+import { MSG } from '../shared/protocol.js';
+
+const PATROL_ROOMS = ROOMS.filter(
+  (r) => !['lobby', 'secret_study', 'secret_passage', 'secret_crypt'].includes(r.id)
+).map((r) => r.id);
+
+function pick(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+export class EntityManager {
+  constructor(room) {
+    this.room = room;
+    this.entities = [];
+    this.noiseEvents = [];
+    this.runnerSeq = 1;
+  }
+
+  emitNoise(x, y, z, radius, level = 1.0, sourceId = null) {
+    this.noiseEvents.push({ x, y, z, radius, level, sourceId, ttl: 2.2 });
+  }
+
+  createEntity(id, type, spawnRoom) {
+    const meta = ENTITY_META[type] || { code: 'TYPE-XX', title: type.toUpperCase(), hp: 120, boss: false };
+    const pos = typeof spawnRoom === 'string' ? getRoomCenter(spawnRoom) : spawnRoom;
+    return {
+      id,
+      type,
+      code: meta.code,
+      title: meta.title,
+      boss: meta.boss,
+      hp: meta.hp,
+      maxHp: meta.hp,
+      x: pos.x,
+      y: pos.y,
+      z: pos.z,
+      yaw: 0,
+      state: 'patrol', // patrol | hunt | frozen | stunned | dead
+      targetPos: null,
+      path: [],
+      pathTimer: 0,
+      stunTimer: 0,
+      respawnTimer: 0,
+      actionCooldown: 4 + Math.random() * 5,
+      attackCooldown: 0,
+      frozen: false,
+      introduced: false,
+      disguise: null, // { playerId, name, color, hat, role, revealed }
+      speakingTimer: 0,
+      recentHitVictimAt: 0,
+      lastAttackerId: null,
+      oilSlowTimer: 0,
+      isRunner: type === 'kreischer',
+    };
+  }
+
+  syncForAct(act) {
+    const ensure = (type, spawnRoom) => {
+      if (this.entities.some((e) => e.type === type)) return;
+      this.entities.push(this.createEntity(`ent_${type}`, type, spawnRoom));
+    };
+
+    if (act >= 1) {
+      ensure('horcher', 'boiler');
+      ensure('portier', 'corridor_og');
+      ensure('doppelgaenger', 'morgue');
+    }
+    if (act >= 2) {
+      ensure('puppe', 'attic_play');
+      ensure('kreischer', 'dining');
+    }
+    if (act >= 3) {
+      ensure('schlaechter', 'operating');
+    }
+    if (act >= 4) {
+      ensure('direktor', 'ballroom');
+    }
+  }
+
+  spawnRunnerNear(pos) {
+    const activeRunners = this.entities.filter((e) => e.type === 'kreischer' && e.hp > 0);
+    if (activeRunners.length >= 3) return;
+    const rm = pick(PATROL_ROOMS);
+    const spawn = getRoomCenter(rm);
+    const e = this.createEntity(`ent_runner_${this.runnerSeq++}`, 'kreischer', spawn);
+    e.targetPos = { x: pos.x, y: pos.y, z: pos.z };
+    e.state = 'hunt';
+    this.entities.push(e);
+  }
+
+  stunNear(x, y, z, radius, duration = 4.5, filterFn = null) {
+    let hit = 0;
+    for (const e of this.entities) {
+      if (e.hp <= 0) continue;
+      const dist = Math.hypot(e.x - x, (e.y - y) * 1.3, e.z - z);
+      if (dist <= radius && (!filterFn || filterFn(e))) {
+        e.stunTimer = Math.max(e.stunTimer, duration);
+        e.state = 'stunned';
+        if (e.disguise && !e.disguise.revealed) {
+          this.revealDoppelganger(e);
+        }
+        hit++;
+      }
+    }
+    return hit;
+  }
+
+  revealDoppelganger(e) {
+    if (!e.disguise || e.disguise.revealed) return;
+    e.disguise.revealed = true;
+    e.stunTimer = 0.7;
+    this.room.broadcastSound('jumpscare', e.x, e.y, e.z, 22, { variant: 'mimic_reveal' });
+    this.room.broadcastFeed(
+      `WARNUNG: Das war gar nicht ${e.disguise.name}! DER VERSCHLINGER enttarnt sich!`,
+      'danger'
+    );
+    for (const p of this.room.players.values()) {
+      if (p.alive && Math.hypot(p.x - e.x, (p.y - e.y) * 1.4, p.z - e.z) < 12) {
+        this.room.sendTo(p.id, MSG.SCARE_EVENT, { kind: 'mimic_reveal', label: e.disguise.name });
+      }
+    }
+  }
+
+  damageEntity(e, baseDmg, isHeadshot, attacker, opts = {}) {
+    if (!e || e.hp <= 0) return { killed: false, dmg: 0 };
+    const meta = ENTITY_META[e.type] || { hp: 140 };
+    const mult = isHeadshot ? opts.headshotMult || 1.8 : 1.0;
+    const dmg = Math.round(baseDmg * mult);
+    e.hp = Math.max(0, e.hp - dmg);
+    e.lastAttackerId = attacker?.id || null;
+
+    if (e.disguise && !e.disguise.revealed) {
+      this.revealDoppelganger(e);
+    }
+
+    if (opts.stunSec) {
+      e.stunTimer = Math.max(e.stunTimer, opts.stunSec);
+      e.state = 'stunned';
+    } else if (opts.knockback || isHeadshot) {
+      e.stunTimer = Math.max(e.stunTimer, 0.7);
+    }
+
+    if (attacker) {
+      if (isHeadshot) attacker.stats.headshots = (attacker.stats.headshots || 0) + 1;
+      this.room.awardScore(attacker, isHeadshot ? 100 : 30, isHeadshot);
+    }
+
+    // HOTD2 "KOLLEGE GERETTET!" rescue bonus if entity recently hit someone else
+    if (
+      attacker &&
+      e.recentHitVictimAt > 0 &&
+      Date.now() - e.recentHitVictimAt < 4500 &&
+      (e.hp <= 0 || isHeadshot || opts.stunSec)
+    ) {
+      e.recentHitVictimAt = 0;
+      attacker.coins += 35;
+      attacker.stats.coinsEarned += 35;
+      this.room.awardScore(attacker, 350, true);
+      this.room.broadcast(MSG.EVENT_FEED, {
+        text: `KOLLEGE GERETTET! ${attacker.name} rettet das Team! (+35 Trinkgeld / +350 Pkt)`,
+        level: 'good',
+      });
+      this.room.broadcastSound('rescue_fanfare', e.x, e.y, e.z, 18);
+    }
+
+    if (e.hp <= 0) {
+      e.state = 'dead';
+      e.respawnTimer = e.isRunner ? 9999 : e.boss ? 38 : 24;
+      this.room.broadcastSound('crate_smash', e.x, e.y, e.z, 16);
+      if (attacker) {
+        const reward = e.boss ? 45 : 20;
+        attacker.coins += reward;
+        attacker.stats.coinsEarned += reward;
+        this.room.awardScore(attacker, e.boss ? 600 : 250, true);
+        this.room.tryRescueCivilianByCombat(e, attacker);
+      }
+
+      // If Doppelgänger dies while carrying a friend's disguise, drop a free Defibrillator!
+      if (e.type === 'doppelgaenger' && e.disguise) {
+        this.room.spawnDroppedItem('defib', e.x, e.y, e.z);
+        this.room.broadcastFeed(
+          `Der Verschlinger wurde besiegt und hat einen Defibrillator fallen lassen!`,
+          'good'
+        );
+        e.disguise = null;
+      } else {
+        this.room.broadcastFeed(`${e.title} vorerst zurückgedrängt!`, 'good');
+      }
+
+      // Always drop positive OR cursed Monster-Kill Loot!
+      this.room.spawnMonsterKillLoot(e);
+
+      if (e.isRunner || e.type === 'daemon') {
+        this.entities = this.entities.filter((x) => x.id !== e.id);
+      }
+      return { killed: true, dmg };
+    }
+
+    return { killed: false, dmg };
+  }
+
+  spawnDaemonNear(pos) {
+    const existing = this.entities.find((e) => e.type === 'daemon' && e.hp > 0);
+    if (existing) return existing;
+    const rm = pick(PATROL_ROOMS);
+    const sp = getRoomCenter(rm);
+    const d = this.createEntity(`ent_daemon_${this.runnerSeq++}`, 'daemon', sp);
+    d.targetPos = { x: pos.x, y: pos.y, z: pos.z };
+    d.state = 'hunt';
+    this.entities.push(d);
+    this.room.broadcast(MSG.BOSS_INTRO, {
+      code: d.code,
+      title: d.title,
+      boss: true,
+      weakpoint: 'HÖRNER / GLÜHENDES HERZ',
+    });
+    return d;
+  }
+
+  update(dt, players, doorsState, saltPatches, flares = [], oilPuddles = []) {
+    for (let i = this.noiseEvents.length - 1; i >= 0; i--) {
+      this.noiseEvents[i].ttl -= dt;
+      if (this.noiseEvents[i].ttl <= 0) this.noiseEvents.splice(i, 1);
+    }
+
+    const livingPlayers = players.filter((p) => p.alive && !p.disconnected);
+
+    for (const e of this.entities) {
+      if (e.speakingTimer > 0) e.speakingTimer = Math.max(0, e.speakingTimer - dt);
+      if (e.oilSlowTimer > 0) e.oilSlowTimer = Math.max(0, e.oilSlowTimer - dt);
+      if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - dt);
+      if (e.actionCooldown > 0) e.actionCooldown = Math.max(0, e.actionCooldown - dt);
+
+      // Respawn banished entities in another wing
+      if (e.hp <= 0) {
+        e.respawnTimer -= dt;
+        if (e.respawnTimer <= 0) {
+          const rm = pick(PATROL_ROOMS);
+          const sp = getRoomCenter(rm);
+          e.x = sp.x;
+          e.y = sp.y;
+          e.z = sp.z;
+          e.hp = e.maxHp;
+          e.state = 'patrol';
+          e.targetPos = null;
+          e.path = [];
+          e.disguise = null;
+        }
+        continue;
+      }
+
+      if (e.stunTimer > 0) {
+        e.stunTimer = Math.max(0, e.stunTimer - dt);
+        e.frozen = true;
+        continue;
+      }
+      e.frozen = false;
+
+      // Oil puddle slip check
+      if (e.oilSlowTimer <= 0) {
+        const hitOil = oilPuddles.find(
+          (o) => Math.hypot(o.x - e.x, o.z - e.z) < 1.2 && Math.abs(o.y - e.y) < 1.5
+        );
+        if (hitOil) {
+          e.oilSlowTimer = 3.5;
+          this.room.broadcastSound('oil_slip', e.x, e.y, e.z, 12);
+        }
+      }
+
+      // Active Flare blinds shadow entities nearby
+      const hitFlare = flares.find(
+        (f) => Math.hypot(f.x - e.x, f.z - e.z) < 3.6 && Math.abs(f.y - e.y) < 2.0
+      );
+      if (hitFlare && (e.type === 'portier' || e.type === 'direktor')) {
+        e.stunTimer = 1.6;
+        continue;
+      }
+
+      // Salt barrier check
+      if (e.type === 'direktor' || e.type === 'doppelgaenger' || e.type === 'schlaechter') {
+        const hitSalt = saltPatches.find(
+          (s) => Math.hypot(s.x - e.x, s.z - e.z) < 1.35 && Math.abs(s.y - e.y) < 1.5
+        );
+        if (hitSalt) {
+          e.stunTimer = 3.2;
+          hitSalt.charges--;
+          this.room.broadcastSound('salt_sizzle', e.x, e.y, e.z, 12);
+          continue;
+        }
+      }
+
+      // First-sight HOTD2 Boss / Type Intro trigger
+      if (!e.introduced) {
+        for (const p of livingPlayers) {
+          if (!p.hidingSpotId && Math.hypot(p.x - e.x, (p.y - e.y) * 1.4, p.z - e.z) < 13 && hasLineOfSight(p, e, doorsState)) {
+            e.introduced = true;
+            const meta = ENTITY_META[e.type] || {};
+            this.room.broadcast(MSG.BOSS_INTRO, {
+              code: e.code,
+              title: e.title,
+              boss: e.boss,
+              weakpoint: meta.weakpoint || 'KOPF',
+            });
+            break;
+          }
+        }
+      }
+
+      // 1) DER SCHATTEN-PORTIER: freezes if ANY visible living player looks at him
+      if (e.type === 'portier') {
+        let watched = false;
+        for (const p of livingPlayers) {
+          if (p.hidingSpotId) continue;
+          const dx = e.x - p.x;
+          const dz = e.z - p.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 18 && Math.abs(e.y - p.y) < 2.2) {
+            const toEntYaw = Math.atan2(-dx, -dz);
+            let diff = Math.abs(toEntYaw - p.yaw);
+            while (diff > Math.PI) diff = Math.abs(diff - Math.PI * 2);
+            if (diff < 0.72 && hasLineOfSight(p, e, doorsState)) {
+              watched = true;
+              break;
+            }
+          }
+        }
+        if (watched) {
+          e.frozen = true;
+          e.state = 'frozen';
+          continue;
+        }
+      }
+
+      // Choose target (respecting hiding spots!)
+      let targetPlayer = null;
+      let moveSpeed = 2.4;
+
+      if (e.type === 'horcher') {
+        let loudest = null;
+        let bestScore = 0.25;
+        for (const p of livingPlayers) {
+          const dist = Math.hypot(p.x - e.x, (p.y - e.y) * 1.4, p.z - e.z);
+          if (p.hidingSpotId && p.voiceLevel <= 0.32) continue;
+          const noise = Math.max(p.voiceLevel * 1.5, p.sprinting ? 0.85 : 0, p.talkingRadio ? 0.45 : 0);
+          const score = noise * Math.max(0, 1 - dist / 24);
+          if (score > bestScore) {
+            bestScore = score;
+            loudest = p;
+          }
+        }
+        for (const n of this.noiseEvents) {
+          const dist = Math.hypot(n.x - e.x, (n.y - e.y) * 1.4, n.z - e.z);
+          if (dist < n.radius) {
+            const score = n.level * (1 - dist / n.radius);
+            if (score > bestScore) {
+              bestScore = score;
+              e.targetPos = { x: n.x, y: n.y, z: n.z };
+              e.state = 'hunt';
+            }
+          }
+        }
+        if (loudest) {
+          targetPlayer = loudest;
+          e.state = 'hunt';
+          moveSpeed = 4.6;
+        } else {
+          e.state = e.targetPos ? 'hunt' : 'patrol';
+          moveSpeed = e.targetPos ? 3.8 : 2.1;
+        }
+      } else if (e.type === 'doppelgaenger') {
+        targetPlayer = this.findDetectablePlayer(e, livingPlayers, 25, doorsState);
+        if (e.disguise && !e.disguise.revealed) {
+          moveSpeed = targetPlayer ? 3.85 : 2.7;
+          e.state = 'hunt';
+          if (targetPlayer && e.actionCooldown <= 0) {
+            e.actionCooldown = 5.5 + Math.random() * 3.5;
+            e.speakingTimer = 2.4;
+            this.room.triggerDoppelgangerVoice(e, e.disguise.playerId, e.disguise.name);
+          }
+          if (targetPlayer && Math.hypot(targetPlayer.x - e.x, targetPlayer.z - e.z) < 2.3 && Math.abs(targetPlayer.y - e.y) < 1.5) {
+            this.revealDoppelganger(e);
+          }
+        } else {
+          e.state = targetPlayer ? 'hunt' : 'patrol';
+          moveSpeed = targetPlayer ? 4.8 : 2.8;
+          if (!e.disguise && targetPlayer && e.actionCooldown <= 0) {
+            e.actionCooldown = 11 + Math.random() * 6;
+            e.speakingTimer = 2.2;
+            this.room.triggerVoiceMimic(e, targetPlayer);
+          }
+        }
+      } else if (e.type === 'portier') {
+        targetPlayer = this.findDetectablePlayer(e, livingPlayers, 20, doorsState);
+        e.state = targetPlayer ? 'hunt' : 'patrol';
+        moveSpeed = targetPlayer ? 5.6 : 3.2;
+      } else if (e.type === 'puppe') {
+        targetPlayer = this.findDetectablePlayer(e, livingPlayers, 16, doorsState);
+        e.state = targetPlayer ? 'hunt' : 'patrol';
+        moveSpeed = this.room.pinkNightmareTimer > 0 ? 5.4 : targetPlayer ? 4.4 : 3.1;
+        if (e.actionCooldown <= 0) {
+          e.actionCooldown = 9 + Math.random() * 7;
+          this.slamNearbyDoor(e, doorsState);
+        }
+      } else if (e.type === 'daemon') {
+        targetPlayer = this.findDetectablePlayer(e, livingPlayers, 28, doorsState);
+        e.state = targetPlayer ? 'hunt' : 'patrol';
+        moveSpeed = targetPlayer ? 4.4 : 3.0;
+      } else if (e.type === 'kreischer') {
+        targetPlayer = this.findDetectablePlayer(e, livingPlayers, 28, doorsState);
+        e.state = 'hunt';
+        moveSpeed = targetPlayer ? 5.3 : 4.2;
+      } else if (e.type === 'schlaechter') {
+        targetPlayer = this.findDetectablePlayer(e, livingPlayers, 20, doorsState);
+        e.state = targetPlayer ? 'hunt' : 'patrol';
+        moveSpeed = targetPlayer ? 3.45 : 2.2;
+        if (e.actionCooldown <= 0) {
+          e.actionCooldown = 20 + Math.random() * 12;
+          const rm = getRoomAt(e.x, e.y, e.z);
+          if (rm && rm.id !== 'lobby') {
+            this.room.tripRoomPower(rm.id, 16);
+          }
+        }
+      } else if (e.type === 'direktor') {
+        targetPlayer = this.findDetectablePlayer(e, livingPlayers, 28, doorsState);
+        e.state = targetPlayer ? 'hunt' : 'patrol';
+        moveSpeed = this.room.quests.unlockedFlags.finalSyncActive ? 4.5 : 3.8;
+      }
+
+      if (e.oilSlowTimer > 0) moveSpeed *= 0.48;
+
+      if (targetPlayer) {
+        e.targetPos = { x: targetPlayer.x, y: targetPlayer.y, z: targetPlayer.z };
+      } else if (!e.targetPos) {
+        const rm = pick(PATROL_ROOMS);
+        e.targetPos = getRoomCenter(rm);
+      }
+
+      // Pathfind (respecting locked/breachable doors!)
+      e.pathTimer -= dt;
+      if (e.pathTimer <= 0 || e.path.length === 0) {
+        e.pathTimer = targetPlayer ? 0.5 : 1.7;
+        e.path = findPath(e, e.targetPos, doorsState);
+      }
+
+      if (e.path.length > 0) {
+        const wp = e.path[0];
+        const dx = wp.x - e.x;
+        const dy = wp.y - e.y;
+        const dz = wp.z - e.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.45 && Math.abs(dy) < 1.2) {
+          e.path.shift();
+          if (e.path.length === 0) e.targetPos = null;
+        } else {
+          const step = Math.min(dist, moveSpeed * dt);
+          if (dist > 0.001) {
+            e.x += (dx / dist) * step;
+            e.z += (dz / dist) * step;
+            e.yaw = Math.atan2(-dx, -dz);
+          }
+          const yDiff = wp.y - e.y;
+          e.y += Math.sign(yDiff) * Math.min(Math.abs(yDiff), moveSpeed * 0.9 * dt);
+        }
+      }
+
+      this.openBlockingDoor(e, doorsState);
+
+      // Attack / Locker-Rip / Doppelgänger Devour check
+      for (const p of livingPlayers) {
+        const d = Math.hypot(p.x - e.x, (p.y - e.y) * 1.4, p.z - e.z);
+        if (d < 1.45 && e.attackCooldown <= 0) {
+          // Hidden players are safe unless spotted or loud!
+          if (p.hidingSpotId && !p.spottedWhileHiding && p.voiceLevel <= 0.32) {
+            continue;
+          }
+
+          const pRoom = getRoomAt(p.x, p.y, p.z);
+          if (pRoom && pRoom.id === 'lobby' && !this.room.quests.unlockedFlags.finalSyncActive && e.type !== 'puppe') {
+            continue;
+          }
+
+          // Rip player out of locker!
+          if (p.hidingSpotId) {
+            const hs = HIDING_SPOTS.find((h) => h.id === p.hidingSpotId);
+            p.hidingSpotId = null;
+            p.spottedWhileHiding = false;
+            if (hs) {
+              p.x = hs.exitPos[0];
+              p.y = hs.exitPos[1];
+              p.z = hs.exitPos[2];
+            }
+            this.room.sendTo(p.id, MSG.SCARE_EVENT, { kind: 'locker_rip', entityType: e.type });
+          }
+
+          e.attackCooldown = e.type === 'puppe' ? 4.2 : 3.0;
+          e.recentHitVictimAt = Date.now();
+
+          const dmg =
+            e.type === 'puppe'
+              ? 18
+              : e.type === 'kreischer'
+              ? 24
+              : e.type === 'direktor'
+              ? 48
+              : e.type === 'schlaechter'
+              ? 44
+              : 34;
+
+          const willKill = p.hp - dmg <= 0;
+          this.room.damagePlayer(p, dmg, e);
+
+          // If Doppelgänger finishes a player, devour & wear their exact identity + voice!
+          if (e.type === 'doppelgaenger' && (willKill || !p.alive)) {
+            e.disguise = {
+              playerId: p.id,
+              name: p.name,
+              color: p.color,
+              hat: p.hat,
+              role: p.role,
+              revealed: false,
+            };
+            e.hp = e.maxHp;
+            this.room.sendTo(p.id, MSG.SCARE_EVENT, { kind: 'devour', entityType: e.type });
+            // Teleport disguised doppelgänger slightly away so it stalks the others naturally
+            const nextRm = pick(PATROL_ROOMS);
+            const np = getRoomCenter(nextRm);
+            e.x = np.x;
+            e.y = np.y;
+            e.z = np.z;
+            e.targetPos = null;
+            e.path = [];
+            this.room.broadcastFeed(
+              `Irgendetwas in der Dunkelheit ruft jetzt mit der Stimme von ${p.name}…`,
+              'warn'
+            );
+          }
+
+          if (e.type === 'puppe') e.stunTimer = 2.4;
+        }
+      }
+    }
+  }
+
+  findDetectablePlayer(e, players, maxRange, doorsState) {
+    let best = null;
+    let bestDist = maxRange;
+    for (const p of players) {
+      const rm = getRoomAt(p.x, p.y, p.z);
+      if (rm && rm.id === 'lobby' && !this.room.quests.unlockedFlags.finalSyncActive) continue;
+      if (p.hidingSpotId) {
+        const loudInLocker = p.voiceLevel > 0.32 && Math.hypot(p.x - e.x, p.z - e.z) < 12;
+        if (!p.spottedWhileHiding && !loudInLocker) continue;
+      }
+      const d = Math.hypot(p.x - e.x, (p.y - e.y) * 1.6, p.z - e.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  openBlockingDoor(e, doorsState) {
+    const floor = getFloorFromY(e.y);
+    for (const d of DOORWAYS) {
+      if (d.type === 'open' || d.type === 'locked' || d.type === 'secret' || d.type === 'breachable') continue;
+      const ra = ROOM_MAP[d.a];
+      if (!ra || ra.floor !== floor) continue;
+      const st = doorsState[d.id];
+      if (!st || st.open || st.locked || st.lockdownUntil) continue;
+      const dx = d.axis === 'x' ? d.pos : d.center;
+      const dz = d.axis === 'z' ? d.pos : d.center;
+      if (Math.hypot(e.x - dx, e.z - dz) < 1.2) {
+        st.open = true;
+        this.room.broadcastSound('door_creak', dx, e.y, dz, 12);
+      }
+    }
+  }
+
+  slamNearbyDoor(e, doorsState) {
+    const floor = getFloorFromY(e.y);
+    for (const d of DOORWAYS) {
+      if (d.type !== 'door') continue;
+      const ra = ROOM_MAP[d.a];
+      if (!ra || ra.floor !== floor) continue;
+      const dx = d.axis === 'x' ? d.pos : d.center;
+      const dz = d.axis === 'z' ? d.pos : d.center;
+      if (Math.hypot(e.x - dx, e.z - dz) < 5.0 && doorsState[d.id]?.open) {
+        doorsState[d.id].open = false;
+        this.room.broadcastSound('door_slam', dx, e.y, dz, 18);
+        return;
+      }
+    }
+  }
+}

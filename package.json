@@ -1,0 +1,29 @@
+{
+  "name": "nachtschicht-nebelberg",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "6-Spieler 3D-Co-Op-Horror-Spiel mit Proximity-Voice-Chat",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bola-cat-industry/nachtschicht-nebelberg.git"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "build": "vite build",
+    "dev:client": "vite",
+    "dev:server": "node server/index.js",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "three": "^0.174.0",
+    "ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

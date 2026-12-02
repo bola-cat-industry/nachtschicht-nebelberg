@@ -1,0 +1,1389 @@
+import * as THREE from 'three';
+import {
+  PLAYER_COLORS,
+  PLAYER_HATS,
+  MATCH_PRESETS,
+  ITEMS,
+  VENDING_STOCK,
+  ACT_CLOCK_LABELS,
+} from '../shared/constants.js';
+import { CCTV_CAMERAS, getRoomAt } from '../shared/mapData.js';
+import { MSG } from '../shared/protocol.js';
+import { NetworkClient } from './network.js';
+import { SoundEngine } from './audio.js';
+import { VoiceManager } from './voice.js';
+import { WorldScene } from './world.js';
+import { createPlayerAvatar, updatePlayerAvatar } from './avatars.js';
+import { PlayerController } from './player.js';
+
+// ======================== SETUP RENDERER & SCENE ========================
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+let ps1Mode = true;
+
+function applyResolution() {
+  const scale = ps1Mode ? 0.58 : Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(scale);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  document.getElementById('crt-overlay').classList.toggle('hidden', !ps1Mode);
+}
+applyResolution();
+window.addEventListener('resize', applyResolution);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050608);
+scene.fog = new THREE.FogExp2(0x050608, 0.055);
+scene.add(new THREE.AmbientLight(0x28303d, 0.48));
+scene.add(new THREE.HemisphereLight(0x3b4454, 0x161210, 0.32));
+
+const mainCamera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.1, 65);
+const cctvCamera = new THREE.PerspectiveCamera(76, window.innerWidth / window.innerHeight, 0.1, 65);
+window.addEventListener('resize', () => {
+  const aspect = window.innerWidth / window.innerHeight;
+  mainCamera.aspect = aspect;
+  mainCamera.updateProjectionMatrix();
+  cctvCamera.aspect = aspect;
+  cctvCamera.updateProjectionMatrix();
+});
+
+const net = new NetworkClient();
+const sound = new SoundEngine();
+const voice = new VoiceManager(net, sound);
+const world = new WorldScene(scene);
+const controller = new PlayerController(mainCamera, scene, sound);
+
+// ======================== STATE ========================
+let myId = null;
+let isHost = false;
+let currentPhase = 'lobby';
+let lastJoinName = '';
+let lastRoomCode = '';
+let reconnecting = false;
+let latestWorld = null;
+let remoteAvatars = new Map();
+let polaroids = [];
+let activeModal = null; // null | 'shift' | 'vending' | 'polaroids' | 'puzzle' | 'pause' | 'dilemma'
+let activeDilemmaId = null;
+let dilemmaCountdownInterval = null;
+let cctvActive = false;
+let cctvIndex = 0;
+let chatOpen = false;
+let currentInteractTarget = null;
+let secretTicState = null;
+let lastEmfBeep = 0;
+let lastInputSent = 0;
+let lastLobbyMicSample = 0;
+
+// ======================== DOM ELEMENTS ========================
+const lobbyScreen = document.getElementById('lobby-screen');
+const joinPanel = document.getElementById('join-panel');
+const roomPanel = document.getElementById('room-panel');
+const hud = document.getElementById('hud');
+const pointerHint = document.getElementById('pointer-hint');
+const interactPrompt = document.getElementById('interact-prompt');
+const modalBackdrop = document.getElementById('modal-backdrop');
+const modalTitle = document.getElementById('modal-title');
+const modalBody = document.getElementById('modal-body');
+const cctvOverlay = document.getElementById('cctv-overlay');
+const endScreen = document.getElementById('end-screen');
+const chatBox = document.getElementById('chat-box');
+const chatInput = document.getElementById('chat-input');
+const chatLog = document.getElementById('chat-log');
+
+// Pre-fill room code from URL ?room=XXXX
+const urlParams = new URLSearchParams(location.search);
+if (urlParams.get('room')) {
+  document.getElementById('input-room').value = urlParams.get('room').toUpperCase();
+}
+
+// Populate Lobby dropdowns
+const selColor = document.getElementById('select-color');
+PLAYER_COLORS.forEach((c) => {
+  const o = document.createElement('option');
+  o.value = c.id;
+  o.textContent = c.name;
+  selColor.appendChild(o);
+});
+const selHat = document.getElementById('select-hat');
+PLAYER_HATS.forEach((h) => {
+  const o = document.createElement('option');
+  o.value = h.id;
+  o.textContent = h.name;
+  selHat.appendChild(o);
+});
+const selPreset = document.getElementById('select-preset');
+Object.values(MATCH_PRESETS).forEach((pr) => {
+  const o = document.createElement('option');
+  o.value = pr.id;
+  o.textContent = pr.label;
+  selPreset.appendChild(o);
+});
+selPreset.value = 'standard';
+
+// ======================== LOBBY HANDLERS ========================
+voice.onStatusChange = (st) => {
+  const badge = document.getElementById('mic-status-badge');
+  badge.textContent = st.text;
+};
+
+document.getElementById('btn-join').addEventListener('click', async () => {
+  const name = document.getElementById('input-name').value.trim();
+  const roomCode = document.getElementById('input-room').value.trim().toUpperCase();
+  const errEl = document.getElementById('join-error');
+  errEl.textContent = '';
+
+  lastJoinName = name;
+  lastRoomCode = roomCode;
+
+  const ctx = sound.init();
+  await voice.init(ctx);
+
+  try {
+    await net.connect();
+    net.send(MSG.JOIN_ROOM, { name, roomCode });
+  } catch {
+    errEl.textContent = 'Verbindung zum Server fehlgeschlagen.';
+  }
+});
+
+const sendProfileUpdate = () => {
+  net.send(MSG.UPDATE_PROFILE, {
+    color: selColor.value,
+    hat: selHat.value,
+    presetId: selPreset.value,
+  });
+};
+selColor.addEventListener('change', sendProfileUpdate);
+selHat.addEventListener('change', sendProfileUpdate);
+selPreset.addEventListener('change', sendProfileUpdate);
+
+document.getElementById('btn-copy-link').addEventListener('click', () => {
+  const code = document.getElementById('room-code-display').textContent;
+  const link = `${location.origin}?room=${code}`;
+  navigator.clipboard?.writeText(link).catch(() => {});
+  pushFeed(`Einladungs-Link kopiert: ${link}`, 'good');
+});
+
+document.getElementById('btn-lobby-mute').addEventListener('click', () => {
+  voice.setMuted(!voice.micMuted);
+  document.getElementById('btn-lobby-mute').textContent = `Mikrofon: ${voice.micMuted ? 'AUS' : 'AN'}`;
+});
+
+document.getElementById('btn-start-match').addEventListener('click', () => {
+  sound.init();
+  net.send(MSG.START_MATCH);
+});
+
+document.getElementById('btn-play-again').addEventListener('click', () => {
+  net.send(MSG.PLAY_AGAIN);
+});
+
+// ======================== NETWORK EVENTS ========================
+net.on(MSG.WELCOME, (msg) => {
+  myId = msg.playerId;
+  isHost = msg.isHost;
+  lastRoomCode = msg.roomCode || lastRoomCode;
+  reconnecting = false;
+  joinPanel.classList.add('hidden');
+  roomPanel.classList.remove('hidden');
+  document.getElementById('room-code-display').textContent = msg.roomCode;
+});
+
+net.on('_disconnected', () => {
+  if (currentPhase !== 'playing' || !lastRoomCode || reconnecting) return;
+  reconnecting = true;
+  pushFeed('Verbindung kurz unterbrochen – versuche Wiedereinstieg…', 'warn');
+  setTimeout(async () => {
+    try {
+      await net.connect();
+      net.send(MSG.JOIN_ROOM, { name: lastJoinName, roomCode: lastRoomCode });
+    } catch {
+      reconnecting = false;
+    }
+  }, 2500);
+});
+
+net.on(MSG.ROOM_STATE, (msg) => {
+  const wasPlaying = currentPhase === 'playing';
+  currentPhase = msg.phase;
+  isHost = msg.hostId === myId;
+  document.getElementById('player-count').textContent = msg.players.length;
+  document.getElementById('btn-start-match').classList.toggle('hidden', !isHost);
+  document.getElementById('host-settings').classList.toggle('hidden', !isHost);
+  document.getElementById('waiting-host-msg').classList.toggle('hidden', isHost);
+  selPreset.value = msg.presetId || 'standard';
+
+  const ul = document.getElementById('lobby-players');
+  ul.innerHTML = '';
+  for (const pl of msg.players) {
+    const li = document.createElement('li');
+    const col = PLAYER_COLORS.find((c) => c.id === pl.color);
+    if (col) li.style.borderLeftColor = col.hex;
+    const hatName = PLAYER_HATS.find((h) => h.id === pl.hat)?.name || '';
+    li.innerHTML = `<span>${pl.name} ${pl.isHost ? '★' : ''}</span><span class="muted">${pl.role} · ${hatName}</span>`;
+    ul.appendChild(li);
+  }
+
+  voice.syncPeers(myId, msg.players);
+
+  if (msg.phase === 'playing') {
+    lobbyScreen.classList.add('hidden');
+    endScreen.classList.add('hidden');
+    hud.classList.remove('hidden');
+    pointerHint.classList.remove('hidden');
+    if (!wasPlaying) {
+      world.polaroidWallGroup.clear();
+      world.polaroidCount = 0;
+      polaroids = [];
+      controller.reset(0, 0, 7.2, Math.PI);
+    }
+  } else if (msg.phase === 'lobby') {
+    endScreen.classList.add('hidden');
+    hud.classList.add('hidden');
+    lobbyScreen.classList.remove('hidden');
+    document.getElementById('pink-overlay').classList.add('hidden');
+    document.getElementById('blind-overlay').classList.add('hidden');
+    document.getElementById('invert-overlay').classList.add('hidden');
+    document.getElementById('dilemma-banner').classList.add('hidden');
+    sound.stopPinkNightmareMusic();
+    closeModal();
+    exitCctv();
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+});
+
+net.on(MSG.WORLD_STATE, (state) => {
+  latestWorld = state;
+});
+
+net.on(MSG.EVENT_FEED, (msg) => {
+  pushFeed(msg.text, msg.level || 'info');
+});
+
+net.on(MSG.ERROR, (msg) => {
+  if (currentPhase === 'lobby') {
+    document.getElementById('join-error').textContent = msg.message;
+  } else {
+    pushFeed(msg.message, 'danger');
+  }
+});
+
+net.on(MSG.SECRET_TIC, (msg) => {
+  secretTicState = msg;
+  const card = document.getElementById('hud-secret-card');
+  const txt = document.getElementById('hud-secret-text');
+  if (msg.tic) {
+    card.classList.remove('hidden');
+    txt.textContent = msg.done
+      ? `✓ ${msg.tic.title} (Erledigt! +${msg.tic.reward})`
+      : `${msg.tic.title}: ${msg.tic.description}`;
+  }
+});
+
+net.on(MSG.POLAROID_ADDED, (msg) => {
+  polaroids.push(msg.photo);
+  world.addPolaroidToLobbyWall(msg.photo);
+  pushFeed(`Neues Beweisfoto von ${msg.photo.authorName} (${msg.photo.caption})`, 'info');
+});
+
+net.on(MSG.SOUND_EVENT, (msg) => {
+  sound.playWorldSound(msg.sound, msg.x, msg.y, msg.z, msg.radius, msg);
+});
+
+net.on(MSG.VOICE_MIMIC, (msg) => {
+  voice.playMimicClip(msg.x, msg.y, msg.z, msg.mime, msg.data, Boolean(msg.disguised));
+});
+
+function showJumpscareFace(kind = 'generic', caption = '') {
+  const ov = document.getElementById('jumpscare-overlay');
+  const cv = document.getElementById('jumpscare-canvas');
+  const capEl = document.getElementById('jumpscare-caption');
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = kind === 'blood_flash' ? '#2e0000' : '#080508';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+
+  // Creepy high-contrast procedural face
+  ctx.fillStyle = kind === 'mimic_reveal' ? '#cfc4b6' : '#ded6cb';
+  ctx.beginPath();
+  ctx.ellipse(210, 150, 95, 125, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hollow eye sockets + pinpoint glowing pupils
+  ctx.fillStyle = '#050205';
+  ctx.beginPath();
+  ctx.ellipse(165, 118, 28, 32, -0.1, 0, Math.PI * 2);
+  ctx.ellipse(255, 118, 28, 32, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = kind === 'mirror_face' ? '#ffffff' : '#ff2222';
+  ctx.fillRect(161, 114, 8, 8);
+  ctx.fillRect(251, 114, 8, 8);
+
+  // Screaming jaw
+  ctx.fillStyle = '#090002';
+  ctx.beginPath();
+  ctx.ellipse(210, 224, 46, 62, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f2eadc';
+  for (let i = -3; i <= 3; i++) {
+    ctx.fillRect(204 + i * 11, 170, 7, 18);
+    ctx.fillRect(204 + i * 11, 258, 7, 18);
+  }
+
+  capEl.textContent = caption;
+  ov.classList.remove('hidden');
+  controller.triggerShake(0.45);
+  setTimeout(() => ov.classList.add('hidden'), 620);
+}
+
+net.on(MSG.JUMPSCARE, () => {
+  showJumpscareFace('entity_hit', '');
+});
+
+net.on(MSG.SCARE_EVENT, (msg) => {
+  if (msg.kind === 'explosion_shake') {
+    controller.triggerShake(0.6);
+    return;
+  }
+  const captions = {
+    devour: 'VERSCHLUNGEN!',
+    mimic_reveal: `${msg.label || 'DAS'} WAR KEIN FREUND!`,
+    locker_rip: 'GEFUNDEN!',
+    mirror_face: 'SCHAU NICHT HIN!',
+    crate_mimic: 'FALLE!',
+    blood_flash: 'DER KELCH FORDERT SEINEN PREIS',
+  };
+  showJumpscareFace(msg.kind, captions[msg.kind] || '');
+});
+
+let chapterTimer = null;
+net.on(MSG.CHAPTER_BANNER, (msg) => {
+  const el = document.getElementById('chapter-banner');
+  document.getElementById('chapter-title').textContent = msg.title || `KAPITEL ${msg.act}`;
+  document.getElementById('chapter-sub').textContent = msg.subtitle || '';
+  el.classList.remove('hidden');
+  if (chapterTimer) clearTimeout(chapterTimer);
+  chapterTimer = setTimeout(() => el.classList.add('hidden'), 4200);
+});
+
+let bossBannerTimer = null;
+net.on(MSG.BOSS_INTRO, (msg) => {
+  const el = document.getElementById('boss-banner');
+  document.getElementById('boss-code').textContent = msg.code || 'TYPE-XX';
+  document.getElementById('boss-name').textContent = msg.title || 'UNBEKANNT';
+  document.getElementById('boss-weakpoint').textContent = `SCHWACHPUNKT: ${msg.weakpoint || 'KOPF'}`;
+  el.classList.remove('hidden');
+  if (bossBannerTimer) clearTimeout(bossBannerTimer);
+  bossBannerTimer = setTimeout(() => el.classList.add('hidden'), 3400);
+});
+
+let bmovieTimer = null;
+net.on(MSG.BMOVIE_LINE, (msg) => {
+  const el = document.getElementById('bmovie-sub');
+  el.textContent = `[${msg.speaker}]: „${msg.text}“`;
+  el.classList.remove('hidden');
+  sound.speakBMovie(msg.text, msg.voicePitch || 1.0, msg.voiceRate || 1.05);
+  if (bmovieTimer) clearTimeout(bmovieTimer);
+  bmovieTimer = setTimeout(() => el.classList.add('hidden'), 4800);
+});
+
+let civBannerTimer = null;
+net.on(MSG.CIVILIAN_EVENT, (msg) => {
+  const el = document.getElementById('civilian-banner');
+  el.classList.toggle('saved', msg.kind === 'saved');
+  el.textContent =
+    msg.kind === 'saved'
+      ? `GAST GERETTET (${msg.actorName})! +${msg.deltaScore} PKT`
+      : `FEHLER! ${msg.actorName} HAT ${msg.guestName.toUpperCase()} ANGESCHOSSEN! (${msg.deltaScore} PKT)`;
+  el.classList.remove('hidden');
+  if (civBannerTimer) clearTimeout(civBannerTimer);
+  civBannerTimer = setTimeout(() => el.classList.add('hidden'), 3800);
+});
+
+net.on(MSG.STAGE_CLEAR, (msg) => {
+  openStageClearModal(msg);
+});
+
+net.on(MSG.PINK_NIGHTMARE, (msg) => {
+  document.getElementById('pink-overlay').classList.toggle('hidden', !msg.active);
+  if (msg.active) {
+    sound.startPinkNightmareMusic(msg.duration || 36);
+  } else {
+    sound.stopPinkNightmareMusic();
+  }
+});
+
+let spellBannerTimer = null;
+net.on(MSG.SPELL_CAST, (msg) => {
+  const el = document.getElementById('spell-banner');
+  el.classList.toggle('bad', msg.kind === 'bad');
+  el.innerHTML = `<div>${msg.casterName} wirkt: ${msg.spellTitle}</div><div style="font-size:13px;font-weight:normal;margin-top:4px">${msg.effectText}</div>`;
+  el.classList.remove('hidden');
+  if (spellBannerTimer) clearTimeout(spellBannerTimer);
+  spellBannerTimer = setTimeout(() => el.classList.add('hidden'), 3800);
+});
+
+let hitTimer = null;
+let popupTimer = null;
+let bossHpTimer = null;
+let bossHpHideAfter = 0;
+let lastReloadVoiceAt = 0;
+net.on(MSG.HIT_FEEDBACK, (msg) => {
+  if (msg.empty) {
+    const pop = document.getElementById('arcade-popup');
+    pop.textContent = 'NACHLADEN! [R]';
+    pop.classList.remove('hidden');
+    if (performance.now() - lastReloadVoiceAt > 2400) {
+      lastReloadVoiceAt = performance.now();
+      sound.speakBMovie('Nachladen!', 0.9, 1.25);
+    }
+    if (popupTimer) clearTimeout(popupTimer);
+    popupTimer = setTimeout(() => pop.classList.add('hidden'), 1100);
+    return;
+  }
+  const hm = document.getElementById('hitmarker');
+  hm.classList.toggle('crit', Boolean(msg.crit));
+  hm.classList.remove('hidden');
+  if (hitTimer) clearTimeout(hitTimer);
+  hitTimer = setTimeout(() => hm.classList.add('hidden'), 180);
+
+  if (msg.crit || msg.killed) {
+    const pop = document.getElementById('arcade-popup');
+    pop.textContent = msg.killed ? 'BEZWUNGEN!' : 'SCHWACHPUNKT!';
+    pop.classList.remove('hidden');
+    if (popupTimer) clearTimeout(popupTimer);
+    popupTimer = setTimeout(() => pop.classList.add('hidden'), 1000);
+  }
+
+  if (msg.bossHp !== null && msg.bossMaxHp) {
+    const wrap = document.getElementById('boss-hp-wrap');
+    document.getElementById('boss-hp-label').textContent = msg.bossTitle || 'BOSS';
+    document.getElementById('boss-hp-fill').style.width = `${Math.max(0, (msg.bossHp / msg.bossMaxHp) * 100)}%`;
+    wrap.classList.toggle('hidden', msg.bossHp <= 0);
+    bossHpHideAfter = performance.now() + 5000;
+  }
+});
+
+net.on(MSG.PUZZLE_PROMPT, (msg) => {
+  openPuzzleModal(msg);
+});
+
+net.on(MSG.DILEMMA_PROMPT, (msg) => {
+  openDilemmaModal(msg);
+});
+
+let dilemmaBannerTimer = null;
+net.on(MSG.DILEMMA_RESULT, (msg) => {
+  if (activeModal === 'dilemma') closeModal();
+  const el = document.getElementById('dilemma-banner');
+  el.classList.toggle('bad', msg.severity === 'bad');
+  el.classList.toggle('good', msg.severity === 'good');
+  el.innerHTML = `<div>${msg.playerName}: „${msg.choiceLabel}“</div><div style="font-size:13px;font-weight:normal;margin-top:4px">${msg.outcomeText}</div>`;
+  el.classList.remove('hidden');
+  if (dilemmaBannerTimer) clearTimeout(dilemmaBannerTimer);
+  dilemmaBannerTimer = setTimeout(() => el.classList.add('hidden'), 5200);
+});
+
+net.on(MSG.CHAT_MESSAGE, (msg) => {
+  const row = document.createElement('div');
+  row.textContent = `${msg.alive ? '' : '[Geist] '}${msg.fromName}: ${msg.text}`;
+  chatLog.appendChild(row);
+  chatLog.scrollTop = chatLog.scrollHeight;
+  pushFeed(`Funk von ${msg.fromName}: ${msg.text}`, 'info');
+});
+
+net.on(MSG.MATCH_OVER, (msg) => {
+  currentPhase = 'ended';
+  hud.classList.add('hidden');
+  document.getElementById('pink-overlay').classList.add('hidden');
+  document.getElementById('blind-overlay').classList.add('hidden');
+  document.getElementById('invert-overlay').classList.add('hidden');
+  document.getElementById('dilemma-banner').classList.add('hidden');
+  sound.stopPinkNightmareMusic();
+  closeModal();
+  exitCctv();
+  if (document.pointerLockElement) document.exitPointerLock();
+
+  document.getElementById('end-headline').textContent = msg.victory
+    ? 'NACHTSCHICHT ÜBERLEBT – CREW ENTKOMMEN!'
+    : 'TRAGÖDIE IM HAUS NEBELBERG!';
+  document.getElementById('end-summary').textContent =
+    `${msg.summary} (${Math.floor(msg.elapsedSec / 60)}m ${msg.elapsedSec % 60}s · ${msg.completedCount} Aufträge abgeschlossen)`;
+
+  const awardsEl = document.getElementById('end-awards');
+  awardsEl.innerHTML = '';
+  for (const aw of msg.awards || []) {
+    const div = document.createElement('div');
+    div.className = 'award-box';
+    div.innerHTML = `<strong>${aw.title}</strong><br/>${aw.playerName} (${aw.value})`;
+    awardsEl.appendChild(div);
+  }
+
+  const polEl = document.getElementById('end-polaroids');
+  polEl.innerHTML = '';
+  for (const ph of msg.polaroids || []) {
+    const card = document.createElement('div');
+    card.className = 'polaroid-frame';
+    card.innerHTML = `<img src="${ph.dataUrl}" /><strong>${ph.caption}</strong><br/>von ${ph.authorName}`;
+    polEl.appendChild(card);
+  }
+
+  document.getElementById('btn-play-again').classList.toggle('hidden', !isHost);
+  document.getElementById('end-wait-msg').classList.toggle('hidden', isHost);
+  endScreen.classList.remove('hidden');
+});
+
+net.on(MSG.WEBRTC_OFFER, (m) => voice.handleSignal(m));
+net.on(MSG.WEBRTC_ANSWER, (m) => voice.handleSignal(m));
+net.on(MSG.WEBRTC_ICE, (m) => voice.handleSignal(m));
+
+function pushFeed(text, level = 'info') {
+  const feed = document.getElementById('hud-feed');
+  const item = document.createElement('div');
+  item.className = `feed-item ${level}`;
+  item.textContent = text;
+  feed.prepend(item);
+  while (feed.children.length > 5) feed.lastChild.remove();
+  setTimeout(() => item.remove(), 8000);
+}
+
+// ======================== MODALS & INTERACTION ========================
+document.getElementById('modal-close').addEventListener('click', closeModal);
+
+function openModal(title, renderFn) {
+  activeModal = title;
+  modalTitle.textContent = title;
+  modalBody.innerHTML = '';
+  document.getElementById('modal-close').classList.remove('hidden');
+  renderFn(modalBody);
+  modalBackdrop.classList.remove('hidden');
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+function closeModal() {
+  activeModal = null;
+  activeDilemmaId = null;
+  if (dilemmaCountdownInterval) {
+    clearInterval(dilemmaCountdownInterval);
+    dilemmaCountdownInterval = null;
+  }
+  document.getElementById('modal-close').classList.remove('hidden');
+  modalBackdrop.classList.add('hidden');
+}
+
+function drawDilemmaPortrait(cv, portrait) {
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#120d14';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+
+  if (portrait === 'ugly_baby') {
+    ctx.fillStyle = '#5c7048';
+    ctx.fillRect(36, 76, 88, 40); // swaddle blanket
+    ctx.fillStyle = '#dec0a4';
+    ctx.beginPath();
+    ctx.ellipse(80, 52, 34, 30, 0.08, 0, Math.PI * 2); // lumpy baby head
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(64, 46, 11, 0, Math.PI * 2); // huge left eye
+    ctx.arc(96, 52, 6, 0, Math.PI * 2); // tiny squinted right eye
+    ctx.fill();
+    ctx.fillStyle = '#1a0f0c';
+    ctx.fillRect(67, 45, 4, 4);
+    ctx.fillRect(93, 50, 3, 3);
+    ctx.fillRect(54, 30, 48, 5); // thick unibrow
+    ctx.fillStyle = '#3d0c11';
+    ctx.fillRect(66, 66, 26, 10);
+    ctx.fillStyle = '#fff9d6';
+    ctx.fillRect(72, 66, 7, 8); // single buck tooth
+  } else if (portrait === 'nutella') {
+    ctx.fillStyle = '#c99455';
+    ctx.fillRect(34, 24, 92, 76); // toast slice
+    ctx.fillStyle = '#ffe96b';
+    ctx.fillRect(46, 36, 68, 50); // golden butter glow
+    ctx.fillStyle = '#4a2310';
+    ctx.fillRect(44, 42, 72, 42); // chocolate spread
+    ctx.fillStyle = '#fff3c4';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText('NUTELLA?', 49, 112);
+  } else if (portrait === 'pizza') {
+    ctx.fillStyle = '#e0a94f';
+    ctx.beginPath();
+    ctx.moveTo(80, 14);
+    ctx.lineTo(126, 104);
+    ctx.lineTo(34, 104);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffdf38';
+    ctx.fillRect(72, 54, 14, 12);
+    ctx.fillRect(88, 76, 14, 12);
+    ctx.fillStyle = '#c42b2b';
+    ctx.beginPath();
+    ctx.arc(66, 82, 8, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (portrait === 'button') {
+    ctx.fillStyle = '#2c2f36';
+    ctx.fillRect(36, 22, 88, 80);
+    ctx.fillStyle = '#d92121';
+    ctx.beginPath();
+    ctx.arc(80, 62, 28, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (portrait === 'tp') {
+    ctx.fillStyle = '#f2ede2';
+    ctx.fillRect(44, 28, 72, 56);
+    ctx.fillRect(44, 72, 32, 36);
+    ctx.fillStyle = '#7d6e60';
+    ctx.beginPath();
+    ctx.arc(80, 52, 12, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (portrait === 'soup') {
+    ctx.fillStyle = '#2e3338';
+    ctx.fillRect(36, 52, 88, 52);
+    ctx.fillStyle = '#3bff5e';
+    ctx.fillRect(42, 46, 76, 14);
+  } else if (portrait === 'coin') {
+    ctx.fillStyle = '#f2c144';
+    ctx.beginPath();
+    ctx.arc(80, 60, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#5c3c09';
+    ctx.font = 'bold 26px monospace';
+    ctx.fillText('?', 72, 70);
+  } else {
+    ctx.fillStyle = '#a82235';
+    ctx.beginPath();
+    ctx.arc(80, 60, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffd166';
+    ctx.fillRect(62, 48, 10, 10);
+    ctx.fillRect(88, 48, 10, 10);
+  }
+}
+
+function openDilemmaModal(msg) {
+  openModal(msg.title || 'SCHICKSALSWAHL', (body) => {
+    activeModal = 'dilemma';
+    activeDilemmaId = msg.id;
+    document.getElementById('modal-close').classList.add('hidden');
+
+    const wrap = document.createElement('div');
+    wrap.className = 'dilemma-portrait-wrap';
+    const cv = document.createElement('canvas');
+    cv.className = 'dilemma-portrait';
+    cv.width = 160;
+    cv.height = 120;
+    drawDilemmaPortrait(cv, msg.portrait);
+    wrap.appendChild(cv);
+
+    const promptEl = document.createElement('div');
+    promptEl.className = 'dilemma-prompt';
+    promptEl.textContent = msg.prompt;
+
+    const timerEl = document.createElement('div');
+    timerEl.className = 'dilemma-timer';
+    let left = msg.timeoutSec || 18;
+    timerEl.textContent = `Entscheide schnell: ${left}s`;
+    if (dilemmaCountdownInterval) clearInterval(dilemmaCountdownInterval);
+    dilemmaCountdownInterval = setInterval(() => {
+      left = Math.max(0, left - 1);
+      timerEl.textContent = `Entscheide schnell: ${left}s`;
+    }, 1000);
+
+    const opts = document.createElement('div');
+    opts.className = 'dilemma-options';
+    (msg.options || []).forEach((o) => {
+      const btn = document.createElement('button');
+      btn.className = 'dilemma-btn';
+      btn.textContent = o.label;
+      btn.onclick = () => {
+        net.send(MSG.DILEMMA_CHOICE, { dilemmaId: activeDilemmaId, choiceId: o.id });
+        closeModal();
+      };
+      opts.appendChild(btn);
+    });
+
+    body.append(wrap, promptEl, timerEl, opts);
+  });
+}
+
+function openShiftBoardModal() {
+  if (!latestWorld) return;
+  openModal('Schicht-Tafel · Laufende Protokolle', (body) => {
+    const qList = latestWorld.quests || [];
+    if (qList.length === 0) {
+      body.innerHTML = '<p>Alle Protokolle dieses Akts sind abgeschlossen!</p>';
+    } else {
+      qList.forEach((q) => {
+        const div = document.createElement('div');
+        div.className = 'shop-item';
+        const tag = q.type === 'main' ? '[HAUPTPROTOKOLL]' : '[NEBENAUFTRAG]';
+        const timer = q.timeLeft !== null ? ` · Zeit: ${q.timeLeft}s` : '';
+        div.innerHTML = `<strong>${tag} ${q.title} (${q.progress}/${q.target})${timer}</strong><span>${q.description}</span>`;
+        body.appendChild(div);
+      });
+    }
+    if (secretTicState?.tic) {
+      const s = document.createElement('div');
+      s.className = 'shop-item';
+      s.style.borderColor = '#a45de2';
+      s.innerHTML = `<strong>[GEHEIME MACKE] ${secretTicState.tic.title}</strong><span>${secretTicState.tic.description}</span>`;
+      body.appendChild(s);
+    }
+  });
+}
+
+function openVendingModal() {
+  const me = latestWorld?.players?.find((p) => p.id === myId);
+  openModal(`Trinkgeld-Automat (Dein Guthaben: ${me ? me.coins : 0} Münzen)`, (body) => {
+    const grid = document.createElement('div');
+    grid.className = 'shop-grid';
+    VENDING_STOCK.forEach((itemId) => {
+      const it = ITEMS[itemId];
+      const box = document.createElement('div');
+      box.className = 'shop-item';
+      box.innerHTML = `<strong>${it.name} · ${it.price} Münzen</strong><span>${it.description}</span>`;
+      const btn = document.createElement('button');
+      btn.className = 'btn-small';
+      btn.textContent = 'Kaufen';
+      btn.onclick = () => {
+        net.send(MSG.BUY_ITEM, { itemId });
+        closeModal();
+      };
+      box.appendChild(btn);
+      grid.appendChild(box);
+    });
+    body.appendChild(grid);
+  });
+}
+
+function openPolaroidsModal() {
+  openModal('Beweisfoto-Wand der Lobby', (body) => {
+    if (polaroids.length === 0) {
+      body.innerHTML = '<p>Noch keine Fotos aufgenommen! Kauft eine Polaroid-Kamera oder nehmt sie von der Rezeption.</p>';
+      return;
+    }
+    const strip = document.createElement('div');
+    strip.className = 'polaroid-strip';
+    polaroids.forEach((ph) => {
+      const card = document.createElement('div');
+      card.className = 'polaroid-frame';
+      card.innerHTML = `<img src="${ph.dataUrl}" /><strong>${ph.caption}</strong><br/>von ${ph.authorName}`;
+      strip.appendChild(card);
+    });
+    body.appendChild(strip);
+  });
+}
+
+function openPuzzleModal(msg) {
+  openModal(msg.title || 'Hinweis', (body) => {
+    if (msg.mode === 'note') {
+      const pre = document.createElement('pre');
+      pre.style.whiteSpace = 'pre-wrap';
+      pre.style.fontFamily = 'inherit';
+      pre.style.fontSize = '15px';
+      pre.textContent = msg.body;
+      body.appendChild(pre);
+    } else if (msg.mode === 'keypad') {
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.maxLength = 6;
+      inp.placeholder = '4-stelligen Code eingeben…';
+      const btn = document.createElement('button');
+      btn.className = 'btn-primary';
+      btn.textContent = 'Bestätigen';
+      btn.onclick = () => {
+        net.send(MSG.SUBMIT_PUZZLE, {
+          mode: 'keypad',
+          questId: msg.questId,
+          propId: msg.propId,
+          code: inp.value,
+        });
+        closeModal();
+      };
+      body.append(inp, btn);
+      setTimeout(() => inp.focus(), 40);
+    } else if (msg.mode === 'piano') {
+      const hint = document.createElement('p');
+      hint.textContent = 'Klicke die Tasten (C, D, E, F, G) in der richtigen Melodie:';
+      const row = document.createElement('div');
+      row.className = 'piano-keys';
+      ['C', 'D', 'E', 'F', 'G'].forEach((n) => {
+        const b = document.createElement('button');
+        b.className = 'piano-btn';
+        b.textContent = n;
+        b.onclick = () => {
+          net.send(MSG.SUBMIT_PUZZLE, { mode: 'piano_note', note: n });
+        };
+        row.appendChild(b);
+      });
+      body.append(hint, row);
+    }
+  });
+}
+
+function openStageClearModal(msg) {
+  openModal(`KAPITEL ${msg.act} ABGESCHLOSSEN!`, (body) => {
+    const rank = document.createElement('div');
+    rank.className = 'rank-badge';
+    rank.textContent = `RANG: ${msg.rank || 'A'}`;
+
+    const mvp = document.createElement('p');
+    mvp.style.textAlign = 'center';
+    mvp.textContent = `MVP dieses Kapitels: ${msg.mvp}`;
+
+    const table = document.createElement('div');
+    table.style.display = 'flex';
+    table.style.flexDirection = 'column';
+    table.style.gap = '6px';
+    (msg.rankings || []).forEach((r, idx) => {
+      const row = document.createElement('div');
+      row.className = 'shop-item';
+      row.innerHTML = `<strong>#${idx + 1} ${r.name} — ${r.score} PKT</strong><span>Headshots: ${r.headshots} · Gäste gerettet: ${r.civiliansSaved} · Fehl-Schüsse: ${r.civiliansShot}</span>`;
+      table.appendChild(row);
+    });
+
+    const routeTitle = document.createElement('strong');
+    routeTitle.textContent = `Wählt euren Weg in Kapitel ${msg.nextAct} (Auto-Wahl in 12s):`;
+
+    const grid = document.createElement('div');
+    grid.className = 'branch-grid';
+
+    const btnRisk = document.createElement('button');
+    btnRisk.className = 'branch-btn risk';
+    btnRisk.innerHTML = '<strong>WEG A: RISIKO-ROUTE</strong><br/>Doppelte Punkte, extra Waffen-Nachschub & mehr Action!';
+    btnRisk.onclick = () => {
+      net.send(MSG.CHOOSE_BRANCH, { branch: 'risk' });
+      closeModal();
+    };
+
+    const btnStealth = document.createElement('button');
+    btnStealth.className = 'branch-btn stealth';
+    btnStealth.innerHTML = '<strong>WEG B: SCHLEICH-ROUTE</strong><br/>+30 HP & Nerven für das gesamte Team!';
+    btnStealth.onclick = () => {
+      net.send(MSG.CHOOSE_BRANCH, { branch: 'stealth' });
+      closeModal();
+    };
+
+    grid.append(btnRisk, btnStealth);
+    body.append(rank, mvp, table, routeTitle, grid);
+  });
+}
+
+function openPauseMenu() {
+  openModal('Einstellungen & Pause', (body) => {
+    const ps1Btn = document.createElement('button');
+    ps1Btn.className = 'btn-small';
+    ps1Btn.textContent = `Grafik-Stil: ${ps1Mode ? 'PS1 Retro (Pixel & CRT)' : 'Scharf (HD)'}`;
+    ps1Btn.onclick = () => {
+      ps1Mode = !ps1Mode;
+      applyResolution();
+      ps1Btn.textContent = `Grafik-Stil: ${ps1Mode ? 'PS1 Retro (Pixel & CRT)' : 'Scharf (HD)'}`;
+    };
+
+    const muteBtn = document.createElement('button');
+    muteBtn.className = 'btn-small';
+    muteBtn.textContent = `Mikrofon: ${voice.micMuted ? 'STUMM' : 'AKTIV'}`;
+    muteBtn.onclick = () => {
+      voice.setMuted(!voice.micMuted);
+      muteBtn.textContent = `Mikrofon: ${voice.micMuted ? 'STUMM' : 'AKTIV'}`;
+    };
+
+    const voiceActorBtn = document.createElement('button');
+    voiceActorBtn.className = 'btn-small';
+    voiceActorBtn.textContent = `B-Movie Sprachausgabe: ${sound.bmovieVoiceEnabled ? 'AN' : 'AUS'}`;
+    voiceActorBtn.onclick = () => {
+      sound.bmovieVoiceEnabled = !sound.bmovieVoiceEnabled;
+      voiceActorBtn.textContent = `B-Movie Sprachausgabe: ${sound.bmovieVoiceEnabled ? 'AN' : 'AUS'}`;
+    };
+
+    const sensLabel = document.createElement('label');
+    sensLabel.textContent = 'Maus-Empfindlichkeit';
+    const sensRange = document.createElement('input');
+    sensRange.type = 'range';
+    sensRange.min = '0.0008';
+    sensRange.max = '0.005';
+    sensRange.step = '0.0002';
+    sensRange.value = String(controller.sensitivity);
+    sensRange.oninput = () => (controller.sensitivity = Number(sensRange.value));
+
+    const volLabel = document.createElement('label');
+    volLabel.textContent = 'Voice-Chat Lautstärke';
+    const volRange = document.createElement('input');
+    volRange.type = 'range';
+    volRange.min = '0';
+    volRange.max = '1.5';
+    volRange.step = '0.05';
+    volRange.value = String(voice.voiceVolume);
+    volRange.oninput = () => voice.setVolume(Number(volRange.value));
+
+    const sfxLabel = document.createElement('label');
+    sfxLabel.textContent = 'Spiel-Lautstärke (SFX & Musik)';
+    const sfxRange = document.createElement('input');
+    sfxRange.type = 'range';
+    sfxRange.min = '0';
+    sfxRange.max = '1.4';
+    sfxRange.step = '0.05';
+    sfxRange.value = String(sound.volume);
+    sfxRange.oninput = () => sound.setVolume(Number(sfxRange.value));
+
+    body.append(ps1Btn, muteBtn, voiceActorBtn, sensLabel, sensRange, volLabel, volRange, sfxLabel, sfxRange);
+  });
+}
+
+function enterCctv() {
+  cctvActive = true;
+  cctvOverlay.classList.remove('hidden');
+  updateCctvCam();
+}
+
+function exitCctv() {
+  if (!cctvActive) return;
+  cctvActive = false;
+  cctvOverlay.classList.add('hidden');
+}
+
+function updateCctvCam() {
+  const cam = CCTV_CAMERAS[cctvIndex % CCTV_CAMERAS.length];
+  cctvCamera.position.set(...cam.pos);
+  cctvCamera.lookAt(...cam.lookAt);
+  document.getElementById('cctv-cam-name').textContent = cam.name;
+}
+
+function takePolaroidSnapshot() {
+  const fl = document.getElementById('flash-overlay');
+  fl.style.opacity = '0.9';
+  setTimeout(() => (fl.style.opacity = '0'), 180);
+
+  renderer.render(scene, mainCamera);
+  const off = document.createElement('canvas');
+  off.width = 240;
+  off.height = 180;
+  const ctx = off.getContext('2d');
+  ctx.filter = 'contrast(1.12) sepia(0.28)';
+  ctx.drawImage(canvas, 0, 0, 240, 180);
+  const dataUrl = off.toDataURL('image/jpeg', 0.65);
+  net.send(MSG.POLAROID_UPLOAD, { dataUrl });
+}
+
+// ======================== INPUT & POINTER LOCK ========================
+canvas.addEventListener('click', () => {
+  if (currentPhase === 'playing' && !activeModal && !cctvActive && !chatOpen) {
+    sound.init();
+    canvas.requestPointerLock?.();
+  }
+});
+
+document.addEventListener('pointerlockchange', () => {
+  controller.locked = document.pointerLockElement === canvas;
+  pointerHint.classList.toggle('hidden', controller.locked || currentPhase !== 'playing' || Boolean(activeModal));
+});
+
+document.addEventListener('mousemove', (e) => {
+  if (controller.locked && currentPhase === 'playing' && !activeModal && !cctvActive) {
+    const me = latestWorld?.players?.find((p) => p.id === myId);
+    controller.onMouseMove(e.movementX, e.movementY, me);
+  }
+});
+
+document.addEventListener('mousedown', (e) => {
+  if (e.button !== 0 || !controller.locked || currentPhase !== 'playing' || activeModal || cctvActive) return;
+  const me = latestWorld?.players?.find((p) => p.id === myId);
+  if (!me || !me.alive || me.hidingSpotId) return;
+  const activeSlot = me.slots?.[me.activeSlot];
+  const def = activeSlot ? ITEMS[activeSlot.itemId] : null;
+
+  if (def?.isWeapon) {
+    const ray = controller.getAimRay();
+    if (def.isMelee || (activeSlot.ammo || 0) > 0) {
+      controller.triggerRecoil(def.id === 'shotgun' ? 0.25 : 0.12, !def.isMelee);
+      if (!def.isMelee) {
+        world.spawnTracer(
+          ray.ox + ray.dx * 0.6,
+          ray.oy - 0.1,
+          ray.oz + ray.dz * 0.6,
+          ray.dx,
+          ray.dy,
+          ray.dz,
+          def.range || 20,
+          def.id === 'flare_gun' ? 0xff4433 : 0xffe488
+        );
+      }
+    }
+    net.send(MSG.SHOOT, ray);
+    return;
+  }
+
+  if (activeSlot?.itemId === 'polaroid') {
+    takePolaroidSnapshot();
+  }
+  net.send(MSG.USE_ITEM, {});
+});
+
+window.addEventListener('keydown', (e) => {
+  if (currentPhase !== 'playing') return;
+
+  if (chatOpen) {
+    if (e.code === 'Escape') {
+      chatOpen = false;
+      chatBox.classList.add('hidden');
+    } else if (e.code === 'Enter') {
+      const txt = chatInput.value.trim();
+      if (txt) net.send(MSG.CHAT_MESSAGE, { text: txt });
+      chatInput.value = '';
+      chatOpen = false;
+      chatBox.classList.add('hidden');
+    }
+    return;
+  }
+
+  controller.keys.add(e.code);
+
+  if (e.code === 'Tab') {
+    e.preventDefault();
+    if (activeModal === 'dilemma') return;
+    if (activeModal === 'Schicht-Tafel · Laufende Protokolle') closeModal();
+    else openShiftBoardModal();
+    return;
+  }
+
+  if (e.code === 'Escape') {
+    if (activeModal === 'dilemma') return;
+    if (cctvActive) {
+      exitCctv();
+    } else if (activeModal) {
+      closeModal();
+    } else {
+      openPauseMenu();
+    }
+    return;
+  }
+
+  if (cctvActive) {
+    if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+      cctvIndex = (cctvIndex - 1 + CCTV_CAMERAS.length) % CCTV_CAMERAS.length;
+      updateCctvCam();
+    } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+      cctvIndex = (cctvIndex + 1) % CCTV_CAMERAS.length;
+      updateCctvCam();
+    } else if (e.code === 'KeyE') {
+      exitCctv();
+    } else if (e.code === 'KeyV') {
+      controller.talkingRadio = true;
+      net.send(MSG.SUBMIT_PUZZLE, { mode: 'pa_callout' });
+    }
+    return;
+  }
+
+  if (activeModal) return;
+
+  if (e.code === 'KeyT') {
+    e.preventDefault();
+    chatOpen = true;
+    chatBox.classList.remove('hidden');
+    if (document.pointerLockElement) document.exitPointerLock();
+    setTimeout(() => chatInput.focus(), 20);
+    return;
+  }
+
+  if (e.code === 'KeyF') {
+    const me = latestWorld?.players?.find((p) => p.id === myId);
+    if (me && !me.alive) {
+      net.send(MSG.GHOST_SPOOK);
+    } else {
+      controller.flashlightOn = !controller.flashlightOn;
+    }
+  } else if (e.code === 'KeyM') {
+    voice.setMuted(!voice.micMuted);
+    pushFeed(`Mikrofon: ${voice.micMuted ? 'STUMM (M)' : 'AKTIV (M)'}`, 'info');
+  } else if (e.code === 'KeyR') {
+    net.send(MSG.RELOAD);
+  } else if (e.code === 'KeyQ') {
+    net.send(MSG.DROP_ITEM);
+  } else if (e.code === 'KeyV') {
+    controller.talkingRadio = true;
+  } else if (e.code === 'Digit1') net.send(MSG.SELECT_SLOT, { slot: 0 });
+  else if (e.code === 'Digit2') net.send(MSG.SELECT_SLOT, { slot: 1 });
+  else if (e.code === 'Digit3') net.send(MSG.SELECT_SLOT, { slot: 2 });
+  else if (e.code === 'Digit4') net.send(MSG.SELECT_SLOT, { slot: 3 });
+  else if (e.code === 'KeyE') {
+    const me = latestWorld?.players?.find((p) => p.id === myId);
+    if (me?.hidingSpotId) {
+      net.send(MSG.HIDE_TOGGLE, { spotId: me.hidingSpotId });
+      return;
+    }
+    if (!currentInteractTarget) return;
+    const t = currentInteractTarget;
+    if (t.interactKind === 'terminal' && t.interactId === 'term_shift_board') {
+      openShiftBoardModal();
+    } else if (t.interactKind === 'terminal' && t.interactId === 'term_vending') {
+      openVendingModal();
+    } else if (t.interactKind === 'terminal' && t.interactId === 'term_polaroid_wall') {
+      openPolaroidsModal();
+    } else if (t.interactKind === 'terminal' && t.interactId === 'term_cctv') {
+      enterCctv();
+    } else {
+      net.send(MSG.INTERACT, { targetKind: t.interactKind, targetId: t.interactId });
+    }
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  controller.keys.delete(e.code);
+  if (e.code === 'KeyV') controller.talkingRadio = false;
+});
+
+// ======================== HUD UPDATE ========================
+let lastQuestSig = '';
+let lastInvSig = '';
+
+function updateHud(me) {
+  if (!latestWorld || !me) return;
+
+  const actIdx = Math.max(0, (latestWorld.act || 1) - 1);
+  document.getElementById('hud-clock').textContent = ACT_CLOCK_LABELS[actIdx] || '05:00 Uhr';
+  document.getElementById('hud-act').textContent = `Kapitel ${latestWorld.act}/${latestWorld.maxActs}`;
+
+  // Live Arcade Score & Combo
+  document.getElementById('hud-score').textContent = String(me.score || 0).padStart(6, '0');
+  document.getElementById('hud-combo').textContent = `x${me.combo || 1}`;
+
+  // Curse overlays (Blindness & Inverted Controls)
+  const blindOv = document.getElementById('blind-overlay');
+  const isBlind = me.alive && (me.blindSec || 0) > 0;
+  blindOv.classList.toggle('hidden', !isBlind);
+  if (isBlind) {
+    document.getElementById('blind-text').textContent = `STOCKDUNKEL! DU BIST BLIND! (${me.blindSec}s)`;
+  }
+
+  const invOv = document.getElementById('invert-overlay');
+  const isInv = me.alive && (me.invertSec || 0) > 0;
+  invOv.classList.toggle('hidden', !isInv);
+  if (isInv) {
+    document.getElementById('invert-tag').textContent = `STEUERUNG INVERTIERT! (${me.invertSec}s)`;
+  }
+
+  // Locker hiding overlay + noise warning + heartbeat pulse when entity is nearby!
+  const lockerOv = document.getElementById('locker-overlay');
+  lockerOv.classList.toggle('hidden', !me.hidingSpotId);
+  if (me.hidingSpotId) {
+    const loud = voice.voiceLevel > 0.28;
+    const hint = document.getElementById('locker-hint');
+    hint.textContent = loud
+      ? 'PSST! MIKROFON ZU LAUT – DU WIRST GEHÖRT!'
+      : 'VERSTECKT · [E] Verlassen · Bleib leise!';
+    hint.style.borderColor = loud ? '#ff2222' : '#c94e4e';
+
+    let nearestEnt = 999;
+    for (const e of latestWorld.entities || []) {
+      nearestEnt = Math.min(nearestEnt, Math.hypot(e.x - controller.pos.x, (e.y - controller.pos.y) * 1.4, e.z - controller.pos.z));
+    }
+    if (nearestEnt < 11.5) {
+      sound.playHeartbeat(Math.max(0.15, 1 - nearestEnt / 11.5));
+    }
+  }
+
+  const rm = getRoomAt(controller.pos.x, controller.pos.y, controller.pos.z);
+  document.getElementById('hud-room').textContent = me.alive
+    ? rm ? rm.name : 'Treppenhaus / Gang'
+    : 'GEISTER-MODUS (F = Spuken, lass dich wiederbeleben!)';
+
+  // Quests mini list (DOM updated only on change)
+  const allQuests = latestWorld.quests || [];
+  const qList = allQuests.slice(0, 3);
+  const qSig = `${allQuests.length}|` + qList.map((q) => `${q.id}:${q.progress}/${q.target}`).join('|');
+  if (qSig !== lastQuestSig) {
+    lastQuestSig = qSig;
+    const mini = document.getElementById('hud-quests-mini');
+    mini.innerHTML = '';
+    qList.forEach((q) => {
+      const line = document.createElement('div');
+      line.textContent = `${q.type === 'main' ? '★' : '•'} ${q.title} (${q.progress}/${q.target})`;
+      mini.appendChild(line);
+    });
+    if (allQuests.length > 3) {
+      const more = document.createElement('div');
+      more.className = 'muted';
+      more.textContent = `+${allQuests.length - 3} weitere Aufträge [TAB]`;
+      mini.appendChild(more);
+    }
+  }
+
+  document.getElementById('bar-hp').style.width = `${me.hp}%`;
+  document.getElementById('bar-stamina').style.width = `${me.stamina}%`;
+  document.getElementById('bar-sanity').style.width = `${me.sanity}%`;
+  document.getElementById('hud-coins').textContent = String(me.coins);
+
+  const micInd = document.getElementById('hud-mic-indicator');
+  if (!voice.voiceAvailable) micInd.textContent = 'Kein Mikro';
+  else if (voice.micMuted) micInd.textContent = 'Mikro: STUMM';
+  else if (controller.talkingRadio || cctvActive) micInd.textContent = 'FUNK AKTIV';
+  else micInd.textContent = voice.voiceLevel > 0.12 ? 'Spricht…' : 'Mikro: Bereit';
+
+  // Sanity vignette pulse
+  const sanAlpha = Math.max(0.55, 1.0 - (me.sanity / 100) * 0.4);
+  const redTint = me.sanity < 40 ? 'rgba(90, 5, 10, 0.55)' : 'rgba(0, 0, 0, 0.78)';
+  document.getElementById('sanity-vignette').style.boxShadow = `inset 0 0 ${Math.round(90 + (100 - me.sanity) * 1.1)}px ${redTint}`;
+  document.getElementById('sanity-vignette').style.opacity = String(sanAlpha);
+
+  // Inventory bar (DOM updated only on change)
+  const invSig = `${me.activeSlot}|` + (me.slots || []).map((s) => (s ? `${s.itemId}:${Math.round(s.battery || 0)}:${s.ammo ?? ''}:${s.reserve ?? ''}:${s.charges ?? ''}` : 'empty')).join(',');
+  if (invSig !== lastInvSig) {
+    lastInvSig = invSig;
+    const invBar = document.getElementById('inventory-bar');
+    invBar.innerHTML = '';
+    (me.slots || []).forEach((s, idx) => {
+      const div = document.createElement('div');
+      div.className = `inv-slot ${idx === me.activeSlot ? 'active' : ''}`;
+      if (s && ITEMS[s.itemId]) {
+        const def = ITEMS[s.itemId];
+        const extra = def.isWeapon
+          ? def.isMelee
+            ? 'Nahkampf'
+            : `${s.ammo ?? 0}/${s.reserve ?? 0}`
+          : def.battery
+          ? `${Math.round(s.battery)}%`
+          : (s.itemId === 'salt' || def.isSpellbook)
+          ? `${s.charges ?? 3}x`
+          : 'Bereit';
+        div.innerHTML = `<strong>[${idx + 1}] ${def.name}</strong><br/><span class="muted">${extra}</span>`;
+      } else {
+        div.innerHTML = `<span class="muted">[${idx + 1}] Leer</span>`;
+      }
+      invBar.appendChild(div);
+    });
+  }
+
+  // Boss HP bar automatically visible when an active boss is within 18m on the same floor
+  const nearBoss = (latestWorld.entities || []).find(
+    (e) => e.boss && e.hp > 0 && Math.abs(e.y - controller.pos.y) < 2.2 && Math.hypot(e.x - controller.pos.x, e.z - controller.pos.z) < 18
+  );
+  if (nearBoss) {
+    const wrap = document.getElementById('boss-hp-wrap');
+    document.getElementById('boss-hp-label').textContent = `${nearBoss.code} · ${nearBoss.title}`;
+    document.getElementById('boss-hp-fill').style.width = `${Math.max(0, (nearBoss.hp / nearBoss.maxHp) * 100)}%`;
+    wrap.classList.remove('hidden');
+  } else if (performance.now() > (bossHpHideAfter || 0)) {
+    document.getElementById('boss-hp-wrap').classList.add('hidden');
+  }
+
+  // Weapon ammo box
+  const activeSlot = me.slots?.[me.activeSlot];
+  const activeDef = activeSlot ? ITEMS[activeSlot.itemId] : null;
+  const ammoBox = document.getElementById('ammo-box');
+  if (me.alive && activeDef?.isWeapon && !activeDef.isMelee) {
+    ammoBox.classList.remove('hidden');
+    document.getElementById('ammo-count').textContent = `${activeSlot.ammo ?? 0} / ${activeSlot.reserve ?? 0}`;
+    document.getElementById('ammo-hint').textContent =
+      (activeSlot.ammo || 0) <= 0 ? 'LEER! [R] Nachladen' : '[Linksklick] Feuern · [R] Nachladen';
+  } else {
+    ammoBox.classList.add('hidden');
+  }
+
+  // EMF Detector live readout & beep
+  const emfEl = document.getElementById('hud-emf-readout');
+  if (me.alive && activeSlot?.itemId === 'emf' && activeSlot.battery > 0) {
+    let minDist = 999;
+    for (const e of latestWorld.entities || []) {
+      minDist = Math.min(minDist, Math.hypot(e.x - controller.pos.x, e.y - controller.pos.y, e.z - controller.pos.z));
+    }
+    const level = minDist < 4 ? 5 : minDist < 7 ? 4 : minDist < 11 ? 3 : minDist < 16 ? 2 : 1;
+    emfEl.textContent = `EMF: ${level}/5`;
+    emfEl.classList.remove('hidden');
+    const interval = level >= 4 ? 260 : level === 3 ? 520 : level === 2 ? 950 : 99999;
+    if (performance.now() - lastEmfBeep > interval) {
+      lastEmfBeep = performance.now();
+      sound.playTone(750 + level * 140, 0.06, 'square', 0.08);
+    }
+  } else {
+    emfEl.classList.add('hidden');
+  }
+}
+
+// ======================== MAIN LOOP ========================
+let lastTime = performance.now();
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+
+  const micLvl = voice.sampleMicLevel();
+
+  if (currentPhase === 'lobby') {
+    if (now - lastLobbyMicSample > 50) {
+      lastLobbyMicSample = now;
+      document.getElementById('lobby-mic-meter').style.width = `${Math.min(100, micLvl * 140)}%`;
+    }
+    renderer.render(scene, mainCamera);
+    return;
+  }
+
+  if (currentPhase !== 'playing' || !latestWorld) {
+    renderer.render(scene, mainCamera);
+    return;
+  }
+
+  const me = latestWorld.players?.find((p) => p.id === myId);
+  const blocked = Boolean(activeModal) || cctvActive || chatOpen;
+  const moveInp = controller.update(dt, me, latestWorld.doors, blocked);
+
+  sound.updateListener(controller.pos, controller.yaw);
+
+  // Sync remote players
+  const remotePlayers = (latestWorld.players || []).filter((p) => p.id !== myId);
+  const seenRemote = new Set();
+  for (const rp of remotePlayers) {
+    seenRemote.add(rp.id);
+    let av = remoteAvatars.get(rp.id);
+    if (!av) {
+      av = createPlayerAvatar(rp);
+      scene.add(av);
+      remoteAvatars.set(rp.id, av);
+    }
+    updatePlayerAvatar(av, rp, dt);
+  }
+  for (const [id, av] of remoteAvatars.entries()) {
+    if (!seenRemote.has(id)) {
+      scene.remove(av);
+      remoteAvatars.delete(id);
+    }
+  }
+
+  voice.updateSpatialAudio(me || controller.pos, remotePlayers, latestWorld.doors);
+  world.syncWorldState(latestWorld, controller.pos, cctvActive, dt);
+
+  // Raycast interaction target
+  if (!blocked && !cctvActive) {
+    currentInteractTarget = controller.raycastInteractable(world.getAllInteractables());
+    if (currentInteractTarget) {
+      interactPrompt.textContent = currentInteractTarget.label;
+      interactPrompt.classList.remove('hidden');
+    } else {
+      interactPrompt.classList.add('hidden');
+    }
+  } else {
+    interactPrompt.classList.add('hidden');
+  }
+
+  // Send input state to server at 20Hz
+  if (now - lastInputSent > 50) {
+    lastInputSent = now;
+    net.send(MSG.INPUT_STATE, {
+      f: moveInp.f,
+      r: moveInp.r,
+      sprint: moveInp.sprint,
+      crouch: moveInp.crouch,
+      yaw: controller.yaw,
+      pitch: controller.pitch,
+      flashlightOn: controller.flashlightOn,
+      voiceLevel: micLvl,
+      talkingRadio: controller.talkingRadio,
+      inCctv: cctvActive,
+      inIntercom: cctvActive && controller.talkingRadio,
+    });
+  }
+
+  updateHud(me);
+  renderer.render(scene, cctvActive ? cctvCamera : mainCamera);
+}
+
+requestAnimationFrame(animate);

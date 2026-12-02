@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and smoke test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    env:
+      TZ: Europe/Berlin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Start server and check that it answers
+        run: |
+          PORT=3000 node server/index.js &
+          for _ in $(seq 1 20); do
+            curl -fsS http://localhost:3000/ > /dev/null && break
+            sleep 1
+          done
+          curl -fsS http://localhost:3000/ | grep -q "<canvas"
+          curl -fsS http://localhost:3000/api/ice-config | grep -q iceServers

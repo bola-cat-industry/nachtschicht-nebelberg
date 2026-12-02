@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nachtschicht: Haus Nebelberg</title>
+  <link rel="stylesheet" href="/client/style.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="crt-overlay" class="crt-overlay"></div>
+  <div id="pink-overlay" class="pink-overlay hidden">
+    <div class="pink-tag">♥ PLASTIK-ALBTRAUM ♥</div>
+  </div>
+  <div id="invert-overlay" class="invert-overlay hidden">
+    <div id="invert-tag" class="invert-tag">STEUERUNG INVERTIERT!</div>
+  </div>
+  <div id="blind-overlay" class="blind-overlay hidden">
+    <div id="blind-text" class="blind-text">STOCKDUNKEL! DU BIST BLIND!</div>
+    <div id="blind-sub" class="blind-sub">Lass dich von deinen Freunden über Voice-Chat führen!</div>
+  </div>
+  <div id="sanity-vignette" class="sanity-vignette"></div>
+  <div id="flash-overlay" class="flash-overlay"></div>
+
+  <!-- HIDING LOCKER SLATS OVERLAY -->
+  <div id="locker-overlay" class="locker-overlay hidden">
+    <div class="locker-slats"></div>
+    <div id="locker-hint" class="locker-hint">VERSTECKT · [E] Verlassen · Bleib leise!</div>
+  </div>
+
+  <!-- FULLSCREEN PROCEDURAL JUMPSCARE -->
+  <div id="jumpscare-overlay" class="jumpscare-overlay hidden">
+    <canvas id="jumpscare-canvas" width="420" height="320"></canvas>
+    <div id="jumpscare-caption" class="jumpscare-caption"></div>
+  </div>
+
+  <!-- HOTD2 ARCADE CHAPTER & BOSS BANNERS -->
+  <div id="chapter-banner" class="chapter-banner hidden">
+    <div id="chapter-title" class="chapter-title">KAPITEL 1</div>
+    <div id="chapter-sub" class="chapter-sub"></div>
+  </div>
+
+  <div id="boss-banner" class="boss-banner hidden">
+    <div id="boss-code" class="boss-code">TYPE-01</div>
+    <div id="boss-name" class="boss-name">DER HORCHER</div>
+    <div id="boss-weakpoint" class="boss-weakpoint">SCHWACHPUNKT: KOPF</div>
+  </div>
+
+  <div id="civilian-banner" class="civilian-banner hidden"></div>
+  <div id="spell-banner" class="spell-banner hidden"></div>
+  <div id="dilemma-banner" class="dilemma-banner hidden"></div>
+
+  <!-- LOBBY / START -->
+  <div id="lobby-screen" class="screen-overlay">
+    <div class="lobby-card">
+      <div class="lobby-header">
+        <span class="tag-badge">CO-OP HORROR · BIS ZU 6 SPIELER</span>
+        <h1>NACHTSCHICHT: HAUS NEBELBERG</h1>
+        <p class="subtitle">Hotel &amp; Sanatorium seit 1924 · Schichtbeginn 00:00 Uhr</p>
+      </div>
+
+      <div id="join-panel" class="panel-box">
+        <div class="form-row">
+          <label>Dein Name</label>
+          <input id="input-name" type="text" maxlength="18" placeholder="z.B. Nachtwächter Max" />
+        </div>
+        <div class="form-row">
+          <label>Raum-Code (leer lassen = neuen Raum erstellen)</label>
+          <input id="input-room" type="text" maxlength="6" placeholder="z.B. AB12" style="text-transform:uppercase" />
+        </div>
+        <button id="btn-join" class="btn-primary">Nachtschicht betreten</button>
+        <p id="join-error" class="error-text"></p>
+      </div>
+
+      <div id="room-panel" class="panel-box hidden">
+        <div class="room-top">
+          <div>
+            <span class="muted">RAUM-CODE:</span>
+            <strong id="room-code-display" class="code-pill">----</strong>
+            <button id="btn-copy-link" class="btn-small">Einladungs-Link kopieren</button>
+          </div>
+          <div id="mic-status-badge" class="mic-pill">Mikrofon wird geprüft…</div>
+        </div>
+
+        <div class="lobby-grid">
+          <div class="lobby-col">
+            <h3>Deine Ausrüstung &amp; Look</h3>
+            <label>Farbe</label>
+            <select id="select-color"></select>
+            <label>Kopfbedeckung</label>
+            <select id="select-hat"></select>
+            <label>Mikrofon-Test</label>
+            <div class="meter-bg"><div id="lobby-mic-meter" class="meter-fill"></div></div>
+            <button id="btn-lobby-mute" class="btn-small">Mikrofon: AN</button>
+            <div id="host-settings" class="hidden">
+              <label>Schicht-Dauer (Host)</label>
+              <select id="select-preset"></select>
+            </div>
+          </div>
+
+          <div class="lobby-col">
+            <h3>Schicht-Team (<span id="player-count">1</span>/6)</h3>
+            <ul id="lobby-players" class="player-list"></ul>
+          </div>
+        </div>
+
+        <div class="lobby-actions">
+          <button id="btn-start-match" class="btn-primary hidden">SCHICHT STARTEN</button>
+          <p id="waiting-host-msg" class="muted">Warte darauf, dass der Host die Schicht startet…</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- IN-GAME HUD -->
+  <div id="hud" class="hidden">
+    <div id="pointer-hint" class="pointer-hint hidden">Klicken zum Umsehen &amp; Steuern (ESC = Menü)</div>
+    <div class="crosshair">+</div>
+    <div id="hitmarker" class="hitmarker hidden">✕</div>
+    <div id="arcade-popup" class="arcade-popup hidden"></div>
+    <div id="interact-prompt" class="interact-prompt hidden"></div>
+
+    <div class="hud-top-left">
+      <div class="clock-box">
+        <span id="hud-clock">00:00 Uhr</span> · <span id="hud-act">Kapitel 1/5</span>
+      </div>
+      <div id="hud-room" class="room-box">Große Lobby</div>
+      <div id="hud-quests-mini" class="quests-mini"></div>
+      <div class="hint-line">TAB: Tafel · E: Interagieren/Verstecken · F: Lampe · R: Nachladen · Q: Ablegen · V: Funk · T: Chat</div>
+    </div>
+
+    <div class="hud-top-right">
+      <div id="arcade-score-box" class="arcade-score-box">
+        SCORE: <strong id="hud-score">000000</strong> · <span id="hud-combo" class="combo-pill">x1</span>
+      </div>
+      <div id="hud-secret-card" class="secret-card hidden">
+        <div class="secret-title">Geheime Macke</div>
+        <div id="hud-secret-text"></div>
+      </div>
+      <div id="hud-feed" class="event-feed"></div>
+    </div>
+
+    <div class="hud-bottom-left">
+      <div class="stat-row"><span>HP</span><div class="bar-bg"><div id="bar-hp" class="bar-fill hp"></div></div></div>
+      <div class="stat-row"><span>Ausdauer</span><div class="bar-bg"><div id="bar-stamina" class="bar-fill stam"></div></div></div>
+      <div class="stat-row"><span>Nerven</span><div class="bar-bg"><div id="bar-sanity" class="bar-fill san"></div></div></div>
+      <div class="stat-meta">
+        <span>Trinkgeld: <strong id="hud-coins">0</strong></span>
+        <span id="hud-mic-indicator">Mikro: Aus</span>
+        <span id="hud-emf-readout" class="hidden">EMF: 0</span>
+      </div>
+    </div>
+
+    <div class="hud-bottom-center">
+      <div id="bmovie-sub" class="bmovie-sub hidden"></div>
+      <div id="inventory-bar" class="inventory-bar"></div>
+    </div>
+
+    <div id="ammo-box" class="ammo-box hidden">
+      <div id="ammo-count" class="ammo-count">12 / 24</div>
+      <div id="ammo-hint" class="ammo-hint">[R] Nachladen</div>
+    </div>
+
+    <div id="boss-hp-wrap" class="boss-hp-wrap hidden">
+      <div id="boss-hp-label" class="boss-hp-label">TYPE-08 · DER SCHLÄCHTER</div>
+      <div class="bar-bg"><div id="boss-hp-fill" class="bar-fill hp"></div></div>
+    </div>
+
+    <div id="chat-box" class="chat-box hidden">
+      <div id="chat-log" class="chat-log"></div>
+      <input id="chat-input" type="text" maxlength="140" placeholder="Nachricht an Crew (Enter zum Senden, ESC abbrechen)…" />
+    </div>
+  </div>
+
+  <!-- CCTV OVERLAY -->
+  <div id="cctv-overlay" class="cctv-overlay hidden">
+    <div class="cctv-header">
+      <span id="cctv-cam-name">CAM 01</span>
+      <span class="rec-dot">● LIVE</span>
+    </div>
+    <div class="cctv-controls">
+      [A / D] Kamera wechseln · [V] Intercom-Durchsage ins ganze Haus · [E / ESC] Monitor verlassen
+    </div>
+  </div>
+
+  <!-- MODAL OVERLAYS (TAB / VENDING / PUZZLE / POLAROID / PAUSE) -->
+  <div id="modal-backdrop" class="screen-overlay hidden">
+    <div id="modal-card" class="modal-card">
+      <div class="modal-head">
+        <h2 id="modal-title">Titel</h2>
+        <button id="modal-close" class="btn-small">Schließen [ESC]</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- END OF SHIFT NEWSPAPER -->
+  <div id="end-screen" class="screen-overlay hidden">
+    <div class="newspaper-card">
+      <div class="paper-masthead">NEBELBERG BOTE · SONDERAUSGABE</div>
+      <h2 id="end-headline">Schicht beendet</h2>
+      <p id="end-summary" class="paper-sub"></p>
+      <div id="end-awards" class="awards-grid"></div>
+      <h3>Beweisfotos dieser Nacht</h3>
+      <div id="end-polaroids" class="polaroid-strip"></div>
+      <div class="lobby-actions">
+        <button id="btn-play-again" class="btn-primary hidden">Zurück in die Lobby (Host)</button>
+        <p id="end-wait-msg" class="muted">Warte auf den Host für die nächste Schicht…</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/client/main.js"></script>
+</body>
+</html>
