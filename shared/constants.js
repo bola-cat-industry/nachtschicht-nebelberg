@@ -36,7 +36,26 @@ export const ENTITY_META = {
   kreischer: { code: 'TYPE-19', title: 'DER KREISCHER', hp: 65, boss: false, weakpoint: 'KOPF' },
   direktor: { code: 'TYPE-00', title: 'DER DIREKTOR', hp: 420, boss: true, weakpoint: 'ROTES MONOKEL / KOPF' },
   daemon: { code: 'TYPE-66', title: 'BESCHWORENER HÖLLEN-DÄMON', hp: 220, boss: true, weakpoint: 'HÖRNER / GLÜHENDES HERZ' },
+  jester: { code: 'TYPE-77', title: 'DER SPRINGTEUFEL', hp: 340, boss: true, weakpoint: 'NUR WENN ER DRAUSSEN IST: KOPF' },
 };
+
+// Since 1.6.0 monsters are tougher across the board.
+export const ENEMY_HP_MUL = 1.25;
+export const ENEMY_DMG_MUL = 1.2;
+export const ENEMY_SPEED_MUL = 1.08;
+
+// Thrown weapons. range in m, cooldown in s, speed in m/s.
+export const ENEMY_WEAPONS = {
+  portier: { kind: 'suitcase', label: 'einem Koffer', dmg: 16, range: 14, cooldown: [6, 9], speed: 12 },
+  puppe: { kind: 'scissors', label: 'einer Schere', dmg: 11, range: 11, cooldown: [7, 11], speed: 17 },
+  schlaechter: { kind: 'cleaver', label: 'einem Hackbeil', dmg: 26, range: 13, cooldown: [6, 9], speed: 15 },
+  direktor: { kind: 'bottle', label: 'einer Sektflasche', dmg: 20, range: 16, cooldown: [4, 6], speed: 14 },
+  daemon: { kind: 'fireball', label: 'einem Feuerball', dmg: 22, range: 15, cooldown: [4, 6.5], speed: 11 },
+};
+
+// Springteufel: the music box tune speeds up from MIN to MAX tempo, then it pops out.
+export const JESTER_MIN_TEMPO = 0.55;
+export const JESTER_MAX_TEMPO = 2.4;
 
 export const BMOVIE_LINES = {
   director: [
