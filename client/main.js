@@ -6,6 +6,7 @@ import {
   ITEMS,
   VENDING_STOCK,
   ACT_CLOCK_LABELS,
+  MAX_PLAYERS,
 } from '../shared/constants.js';
 import { CCTV_CAMERAS, getRoomAt } from '../shared/mapData.js';
 import { MSG } from '../shared/protocol.js';
@@ -150,6 +151,8 @@ nameInput.addEventListener('keydown', (e) => {
 document.getElementById('input-room').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') document.getElementById('btn-join').click();
 });
+
+document.getElementById('player-max').textContent = String(MAX_PLAYERS);
 
 // Populate Lobby dropdowns
 const selColor = document.getElementById('select-color');
@@ -347,8 +350,10 @@ net.on(MSG.ROOM_STATE, (msg) => {
   }
 });
 
+// The server leaves out parts that did not change (doors, quests, items...),
+// so merge each update into what we already have. A full update replaces all.
 net.on(MSG.WORLD_STATE, (state) => {
-  latestWorld = state;
+  latestWorld = state.full || !latestWorld ? state : { ...latestWorld, ...state };
 });
 
 net.on(MSG.EVENT_FEED, (msg) => {
