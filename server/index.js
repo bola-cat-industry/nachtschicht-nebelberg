@@ -72,16 +72,19 @@ function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
   for (let i = 0; i < 4; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+    code += chars[crypto.randomInt(chars.length)];
   }
   return rooms.has(code) ? generateRoomCode() : code;
 }
 
 if (fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
+  // Read the page once at startup: no disk access per request, so flooding
+  // the fallback route cannot load the disk. Restart after rebuilding.
+  const indexHtml = fs.readFileSync(path.join(DIST_DIR, 'index.html'), 'utf8');
   // Express 5 syntax for "every other path" (SPA fallback).
   app.get('/{*splat}', (_req, res) => {
-    res.sendFile(path.join(DIST_DIR, 'index.html'));
+    res.type('html').send(indexHtml);
   });
 } else {
   app.get('/', (_req, res) => {
