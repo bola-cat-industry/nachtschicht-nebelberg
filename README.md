@@ -16,7 +16,7 @@
   <img src="docs/screenshots/einladung.png" alt="Einladungsansicht: Name ist vorausgefüllt, ein Klick auf Beitreten" width="355">
   <img src="docs/screenshots/schicht-tafel.png" alt="Schicht-Tafel mit Haupt- und Nebenaufträgen im Spiel" width="355">
 </p>
-<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.4.0.</sub>
+<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.5.0.</sub>
 
 ## Inhalt
 
@@ -25,6 +25,7 @@
 - [Mit Freunden online spielen](#mit-freunden-online-spielen)
 - [Steuerung](#steuerung)
 - [Mit vielen Leuten spielen](#mit-vielen-leuten-spielen)
+- [Schicksalsfragen](#schicksalsfragen)
 - [Zauber](#zauber)
 - [Wer darf mitspielen?](#wer-darf-mitspielen)
 - [Sicherheit und Datenschutz](#sicherheit-und-datenschutz)
@@ -97,7 +98,7 @@ Anderen Port nutzen: `PORT=3001 npm run online`. Weitere Wege (Tailscale, festes
 | F | Taschenlampe an/aus (oder Spezialaktion im Geister-Modus) |
 | Linksklick | Schießen / aktives Item benutzen |
 | R | Nachladen |
-| 1 bis 4 | Inventar-Slot wählen |
+| 1 bis 6 / Mausrad | Inventar-Platz wählen (6 Plätze) |
 | Q | Item ablegen |
 | V (halten) | Funkgerät / Intercom |
 | TAB | Schicht-Tafel (Aufträge) |
@@ -116,6 +117,12 @@ Was das für die Technik heißt:
 | **Alle** | Der Voice-Chat läuft direkt zwischen den Browsern: Jeder hält 9 Verbindungen und schickt seine Stimme an jede, etwa 0,3 bis 0,4 Mbit/s Upload. Über WLAN oder Handy-Hotspot kann es bei 10 Leuten knacken, dann hilft ein Kabel oder ein Platz näher am Router. |
 
 Je mehr Leute, desto mehr Grafik auf einmal (Taschenlampen, Figuren). Auf schwachen Laptops in **ESC → Einstellungen** die Grafik herunterstellen.
+
+## Schicksalsfragen
+
+Ab und zu, etwa alle 4 bis 6 Minuten, bekommt eine zufällige Person eine absurde Frage gestellt (Nutella mit oder ohne Butter? Schlager oder Heavy Metal?) und hat 18 Sekunden Zeit. Die Antwort löst meistens ein **Schicksal** aus, das ein paar Minuten anhält und oft alle trifft: Riesenköpfe, Disco-Taschenlampen, Watschelgang, Quietschschuhe, Gartenzwerge, eine Klon-Schicht ohne Namensschilder oder ein Monster-Magnet.
+
+Links im Bild steht, welche Schicksale gerade laufen, wen sie treffen, wie lange noch und **wer schuld ist**.
 
 ## Zauber
 
