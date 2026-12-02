@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PLAYER_COLORS } from '../shared/constants.js';
 
-function makeNametagSprite(name) {
+function makeNametagSprite(name, y = 2.08) {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 48;
@@ -18,8 +18,67 @@ function makeNametagSprite(name) {
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(1.3, 0.25, 1);
-  sprite.position.set(0, 2.08, 0);
+  sprite.position.set(0, y, 0);
   return sprite;
+}
+
+// Small rat body shown instead of the human while the rat curse is active.
+// It keeps a mouth that moves with the voice, so the rat can still talk.
+function buildRat(name) {
+  const grp = new THREE.Group();
+  const fur = new THREE.MeshStandardMaterial({ color: 0x8f8478, emissive: 0x1a1410, roughness: 0.9 });
+  const pink = new THREE.MeshStandardMaterial({ color: 0xe8a0a8, roughness: 0.8 });
+  const black = new THREE.MeshBasicMaterial({ color: 0x0a0a0a });
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), fur);
+  body.scale.set(1, 0.8, 1.6);
+  body.position.y = 0.14;
+  grp.add(body);
+
+  const head = new THREE.Group();
+  head.position.set(0, 0.2, -0.27);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), fur);
+  skull.scale.set(1, 0.9, 1.3);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), pink);
+  nose.position.set(0, -0.01, -0.13);
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.015, 0.02), black);
+  mouth.position.set(0, -0.05, -0.1);
+  head.add(skull, nose, mouth);
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.CircleGeometry(0.05, 10), pink);
+    ear.position.set(side * 0.07, 0.09, 0.0);
+    ear.rotation.y = side * 0.4;
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), black);
+    eye.position.set(side * 0.045, 0.03, -0.09);
+    head.add(ear, eye);
+  }
+  grp.add(head);
+
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, 0.45, 6), pink);
+  tail.rotation.x = Math.PI / 2 - 0.25;
+  tail.position.set(0, 0.1, 0.42);
+  grp.add(tail);
+
+  for (const [lx, lz] of [[-0.09, -0.12], [0.09, -0.12], [-0.09, 0.14], [0.09, 0.14]]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.07, 0.05), pink);
+    leg.position.set(lx, 0.035, lz);
+    grp.add(leg);
+  }
+
+  // Invisible, generous hit box so others can aim at the rat with E.
+  const hit = new THREE.Mesh(
+    new THREE.BoxGeometry(0.8, 0.7, 1.0),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  hit.position.y = 0.3;
+  hit.userData = { interactKind: 'rat', interactId: null, label: '' };
+  grp.add(hit);
+
+  const tag = makeNametagSprite(`${name} (Ratte)`, 0.62);
+  grp.add(tag);
+
+  grp.visible = false;
+  return { grp, mouth, tail, hit };
 }
 
 function buildHatMesh(hatId) {
@@ -150,6 +209,10 @@ export function createPlayerAvatar(playerData) {
   const nametag = makeNametagSprite(playerData.name);
   root.add(nametag);
 
+  const rat = buildRat(playerData.name);
+  rat.hit.userData.interactId = playerData.id;
+  root.add(rat.grp);
+
   root.userData = {
     torso,
     leftLeg,
@@ -162,6 +225,8 @@ export function createPlayerAvatar(playerData) {
     hatId: playerData.hat,
     colorId: playerData.color,
     walkPhase: 0,
+    humanParts: [torso, leftLeg, rightLeg, headGroup, arm, nametag],
+    rat,
   };
 
   return root;
@@ -172,9 +237,25 @@ export function updatePlayerAvatar(avatar, state, dt) {
   avatar.rotation.y = state.yaw;
 
   const ud = avatar.userData;
-  // Crouch squish
-  const targetScaleY = state.crouching ? 0.68 : 1.0;
+  const isRat = Boolean(state.isRat);
+  for (const part of ud.humanParts) part.visible = !isRat;
+  ud.rat.grp.visible = isRat;
+
+  // Size spells (giant / tiny) and crouch squish. Rats keep their own size.
+  const size = isRat ? 1 : state.size || 1;
+  const k = Math.min(1, dt * 8);
+  const targetScaleY = size * (state.crouching && !isRat ? 0.68 : 1.0);
+  avatar.scale.x += (size - avatar.scale.x) * k;
+  avatar.scale.z += (size - avatar.scale.z) * k;
   avatar.scale.y += (targetScaleY - avatar.scale.y) * Math.min(1, dt * 12);
+
+  if (isRat) {
+    ud.flashSpot.visible = false;
+    ud.rat.mouth.scale.y = 1 + (state.voiceLevel || 0) * 5;
+    ud.rat.tail.rotation.z = Math.sin(performance.now() * 0.006) * 0.35;
+    if (!state.alive) avatar.position.y += Math.sin(performance.now() * 0.005) * 0.05;
+    return;
+  }
 
   // Ghost look
   if (!state.alive) {

@@ -33,6 +33,7 @@ export class WorldScene {
     this.polaroidWallGroup = new THREE.Group();
     this.propMeshes = new Map();
     this.crateMeshes = new Map();
+    this.wallSpellMeshes = new Map();
     this.dropMeshes = new Map();
     this.saltMeshes = new Map();
     this.flareMeshes = new Map();
@@ -762,6 +763,27 @@ export class WorldScene {
       }
     }
 
+    // 6b. Wall inscriptions (rare strong spells). Only the code name is shown.
+    const seenWalls = new Set();
+    for (const w of state.wallSpells || []) {
+      seenWalls.add(w.id);
+      let mesh = this.wallSpellMeshes.get(w.id);
+      if (!mesh) {
+        mesh = makeWallInscription(w);
+        this.dynamicGroup.add(mesh);
+        this.wallSpellMeshes.set(w.id, mesh);
+      }
+      mesh.material.opacity = 0.72 + Math.sin(performance.now() * 0.0025 + mesh.userData.phase) * 0.22;
+    }
+    for (const [id, mesh] of this.wallSpellMeshes.entries()) {
+      if (!seenWalls.has(id)) {
+        this.dynamicGroup.remove(mesh);
+        mesh.material.map?.dispose();
+        mesh.material.dispose();
+        this.wallSpellMeshes.delete(id);
+      }
+    }
+
     // 7. Sync Flares & Oil Puddles
     const seenFlares = new Set();
     for (const fl of state.flares || []) {
@@ -1085,6 +1107,7 @@ export class WorldScene {
     return [
       ...this.interactables,
       ...this.crateMeshes.values(),
+      ...this.wallSpellMeshes.values(),
       ...this.propMeshes.values(),
       ...this.dropMeshes.values(),
       ...civTargets,
@@ -1093,3 +1116,63 @@ export class WorldScene {
 }
 
 const ROOM_MAP_LOOKUP = Object.fromEntries(ROOMS.map((r) => [r.id, r]));
+
+// Blood-red scrawl on a wall. Shows the code name, never what the spell does.
+function makeWallInscription(w) {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(255, 40, 40, 0.9)';
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = '#c4161c';
+
+  const words = w.codename.split(' ');
+  const lines = [];
+  let line = '';
+  ctx.font = 'bold 40px Georgia, serif';
+  for (const word of words) {
+    const test = line ? `${line} ${word}` : word;
+    if (ctx.measureText(test).width > 460 && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  const startY = 128 - ((lines.length - 1) * 46) / 2;
+  lines.slice(0, 4).forEach((l, i) => {
+    ctx.save();
+    ctx.translate(256, startY + i * 46);
+    ctx.rotate((Math.random() - 0.5) * 0.05);
+    ctx.fillText(l, 0, 0);
+    ctx.restore();
+  });
+  // A few drips under the letters.
+  ctx.shadowBlur = 0;
+  for (let i = 0; i < 7; i++) {
+    const x = 60 + Math.random() * 392;
+    const y = startY + (lines.length - 1) * 46 + 18;
+    ctx.fillRect(x, y, 3, 12 + Math.random() * 40);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.6, 0.8),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.9, depthWrite: false })
+  );
+  mesh.position.set(w.pos[0], w.pos[1], w.pos[2]);
+  mesh.rotation.y = w.rotY;
+  mesh.userData = {
+    interactKind: 'wall_spell',
+    interactId: w.id,
+    label: `E: Inschrift laut vorlesen: »${w.codename}«`,
+    phase: Math.random() * 6,
+  };
+  return mesh;
+}

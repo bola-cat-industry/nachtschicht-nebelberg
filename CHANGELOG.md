@@ -2,6 +2,19 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.3.0] - 2026-12-02
+
+### Neu
+- **Neues Zaubersystem:** 30 Buchzauber statt 12. Jede Buchseite zeigt nur einen Decknamen, die Namen werden jede Runde neu ausgelost. Viele Zauber würfeln ihre Stärke, Dauer oder ihr Opfer aus.
+- **Wandinschriften:** 9 seltene, sehr starke Zauber stehen in blutroter Schrift an zufälligen Wänden. Meist gibt es keine oder eine pro Runde, manchmal erscheint im Spiel eine neue.
+- **Mondphasen:** Jede Runde steht ein anderer Mond über dem Haus und verschiebt die Chancen der Zauber.
+- **Flüche gegen andere:** Manche Zauber treffen Mitspieler. Einer davon verwandelt jemanden in ein kleines Tier, das weiter sprechen kann und sich nur auf eine besondere Weise erlösen lässt.
+- Spielerinnen und Spieler können wachsen und schrumpfen.
+
+### Geändert
+- Beschreibungen der Zauberbücher im Automaten.
+- Tests für jeden einzelnen Zauber, mit und ohne Mitspieler.
+
 ## [1.2.0] - 2026-12-02
 
 ### Neu

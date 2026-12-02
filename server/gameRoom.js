@@ -36,6 +36,21 @@ import { MSG } from '../shared/protocol.js';
 import { QuestDirector, SECRET_TICS } from './quests.js';
 import { EntityManager } from './entities.js';
 import { DILEMMAS, resolveDilemma } from './dilemmas.js';
+import {
+  createSpellState,
+  getSpell,
+  pickWallSpot,
+  rollBookPages,
+  rollBookSpell,
+  rollWallCount,
+  rollWallSpellId,
+} from './spells.js';
+
+// What the caster of a rat curse is told, privately. Everyone else only hears
+// that "an act of love" breaks it.
+function ratHint(victimName) {
+  return `Dein Zauber hat ${victimName} in eine Ratte verwandelt. Der Fluch gehorcht nur den Lippen, die ihn gesprochen haben: Schleich dich an und beweise deine Zuneigung mit einem zarten Schmatz auf die Schnauze.`;
+}
 
 function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -77,6 +92,11 @@ export class GameRoom {
     this.locked = false;
     this.memberClients = new Set();
     this.bannedClients = new Set();
+    // Spells: per-match code names and moon, plus rare wall inscriptions.
+    this.spellState = null;
+    this.wallSpells = [];
+    this.wallSpellIds = new Map();
+    this.wallSeq = 1;
     this.phase = 'lobby';
     this.presetId = 'standard';
     this.players = new Map();
@@ -183,7 +203,11 @@ export class GameRoom {
         reserve: def.reserveMax ? Math.ceil(def.reserveMax * 0.65) : 0,
       };
     }
-    return { itemId, battery, charges };
+    const slot = { itemId, battery, charges };
+    if (def.isSpellbook && this.spellState) {
+      slot.pages = rollBookPages(this.spellState, Boolean(def.cursed), charges);
+    }
+    return slot;
   }
 
   addPlayer(ws, id, name, rawClientId) {
@@ -223,6 +247,15 @@ export class GameRoom {
         this.players.set(id, reclaim);
         this.sockets.set(id, ws);
         if (!this.hostId) this.hostId = id;
+        // Rats cursed by this player follow the new connection id.
+        for (const other of this.players.values()) {
+          if (other.isRat && other.ratCasterId === oldId) {
+            other.ratCasterId = id;
+            if (other.id !== id) {
+              this.sendTo(id, MSG.RAT_SECRET, { victimId: other.id, victimName: other.name, text: ratHint(other.name) });
+            }
+          }
+        }
 
         this.sendTo(id, MSG.WELCOME, {
           playerId: id,
@@ -317,6 +350,12 @@ export class GameRoom {
       screamTimer: 0,
       screamTick: 0,
       slowTimer: 0,
+      isRat: false,
+      ratCasterId: null,
+      ratSelfLoveTimer: 0,
+      ratOrphanTimer: 0,
+      sizeScale: 1,
+      sizeTimer: 0,
       babyCryTimer: 22,
       secretTic: isPlayingJoin ? pick(SECRET_TICS) : null,
       secretProgress: 0,
@@ -679,6 +718,9 @@ export class GameRoom {
     this.branchMode = 'normal';
     this.voiceClips = [];
     this.voiceClipsByPlayer.clear();
+    this.spellState = createSpellState();
+    this.wallSpells = [];
+    this.wallSpellIds.clear();
 
     this.quests = new QuestDirector(this.presetId, this.players.size);
     this.quests.initMainCampaign();
@@ -729,6 +771,14 @@ export class GameRoom {
     this.entities = new EntityManager(this);
     this.entities.syncForAct(1);
 
+    const wallCount = rollWallCount(this.spellState);
+    for (let i = 0; i < wallCount; i++) this.spawnWallSpell(false);
+    const moonText = this.spellState.moon.text;
+    const moonTimer = setTimeout(() => {
+      if (this.phase === 'playing') this.broadcastFeed(moonText, 'important');
+    }, 4000);
+    moonTimer.unref?.();
+
     const shuffledTics = [...SECRET_TICS].sort(() => Math.random() - 0.5);
     let idx = 0;
     for (const p of this.players.values()) {
@@ -755,6 +805,7 @@ export class GameRoom {
       p.screamTimer = 0;
       p.screamTick = 0;
       p.slowTimer = 0;
+      this.clearPlayerMagic(p);
       p.babyCryTimer = 22;
       p.stats = {
         loudSeconds: 0,
@@ -930,6 +981,7 @@ export class GameRoom {
       p.invertTimer = 0;
       p.screamTimer = 0;
       p.slowTimer = 0;
+      this.clearPlayerMagic(p);
       idx++;
     }
     this.broadcastRoomState();
@@ -1202,6 +1254,7 @@ export class GameRoom {
     if (p.invertTimer > 0) p.invertTimer = Math.max(0, p.invertTimer - dt);
     if (p.screamTimer > 0) p.screamTimer = Math.max(0, p.screamTimer - dt);
     if (p.slowTimer > 0) p.slowTimer = Math.max(0, p.slowTimer - dt);
+    this.updatePlayerMagic(p, dt);
     if (p.comboTimer > 0) {
       p.comboTimer = Math.max(0, p.comboTimer - dt);
       if (p.comboTimer <= 0) p.combo = 1;
@@ -1266,6 +1319,7 @@ export class GameRoom {
     if (p.oilSlipTimer > 0) speed *= 0.4;
     if (p.slowTimer > 0) speed *= 0.52;
     if (p.speedBoostTimer > 0) speed *= 1.65;
+    if (p.isRat && p.alive) speed *= 1.2;
 
     if (moving) {
       const sin = Math.sin(p.yaw);
@@ -1409,6 +1463,7 @@ export class GameRoom {
   }
 
   handleReload(p) {
+    if (p.isRat) return this.ratRefuse(p);
     if (!p.alive) return;
     const slot = p.slots[p.activeSlot];
     if (!slot) return;
@@ -1426,6 +1481,7 @@ export class GameRoom {
   }
 
   handleShoot(p, msg) {
+    if (p.isRat) return this.ratRefuse(p);
     if (!p.alive || p.hidingSpotId) return;
     const slot = p.slots[p.activeSlot];
     if (!slot) return;
@@ -1658,17 +1714,28 @@ export class GameRoom {
     this.sendTo(p.id, MSG.JUMPSCARE, { entityType: entity.type, hp: p.hp });
     this.broadcastSound('jumpscare', p.x, p.y, p.z, 18, { entityType: entity.type });
 
-    if (p.hp <= 0) {
-      p.alive = false;
-      p.hidingSpotId = null;
-      p.stats.deaths += 1;
-      if (p.carryingHeavyId) {
-        const prop = this.quests.props.find((pr) => pr.id === p.carryingHeavyId);
-        if (prop && prop.carriers) prop.carriers = prop.carriers.filter((cid) => cid !== p.id);
-        p.carryingHeavyId = null;
-      }
-      this.broadcastFeed(`${p.name} ist jetzt ein Geist! Belebt die Person per Defibrillator oder im Sanatorium wieder.`, 'danger');
+    if (p.hp <= 0) this.handlePlayerDeath(p);
+  }
+
+  handlePlayerDeath(p) {
+    p.alive = false;
+    p.hidingSpotId = null;
+    p.stats.deaths += 1;
+    if (p.carryingHeavyId) {
+      const prop = this.quests.props.find((pr) => pr.id === p.carryingHeavyId);
+      if (prop && prop.carriers) prop.carriers = prop.carriers.filter((cid) => cid !== p.id);
+      p.carryingHeavyId = null;
     }
+    this.broadcastFeed(`${p.name} ist jetzt ein Geist! Belebt die Person per Defibrillator oder im Sanatorium wieder.`, 'danger');
+  }
+
+  // Damage from spells and curses (no monster involved).
+  harmPlayer(p, dmg) {
+    if (!p.alive) return;
+    p.hp = Math.max(0, p.hp - dmg);
+    p.stats.damageTaken += dmg;
+    this.broadcastSound('jumpscare', p.x, p.y, p.z, 18);
+    if (p.hp <= 0) this.handlePlayerDeath(p);
   }
 
   revivePlayer(target, reviver) {
@@ -1702,7 +1769,7 @@ export class GameRoom {
       p.coins += 30;
       this.sendTo(p.id, MSG.EVENT_FEED, { text: 'Verfluchte Spieluhr (+30 Trinkgeld)… sie tickt!', level: 'warn' });
     }
-    return true;
+    return slot;
   }
 
   dropActiveItem(p) {
@@ -1729,6 +1796,7 @@ export class GameRoom {
       charges: slot.charges,
       ammo: slot.ammo,
       reserve: slot.reserve,
+      pages: slot.pages,
       x: p.x - Math.sin(p.yaw) * 0.7,
       y: p.y + 0.15,
       z: p.z - Math.cos(p.yaw) * 0.7,
@@ -1736,6 +1804,7 @@ export class GameRoom {
   }
 
   buyItem(p, itemId) {
+    if (p.isRat) return this.ratRefuse(p);
     if (!p.alive || !VENDING_STOCK.includes(itemId)) return;
     const def = ITEMS[itemId];
     if (!def) return;
@@ -1753,6 +1822,7 @@ export class GameRoom {
   }
 
   useActiveItem(p, msg) {
+    if (p.isRat) return this.ratRefuse(p);
     if (!p.alive || p.hidingSpotId) return;
     const slot = p.slots[p.activeSlot];
     if (!slot) return;
@@ -2053,8 +2123,24 @@ export class GameRoom {
     const targetKind = msg.targetKind;
     const targetId = msg.targetId;
 
+    // Even ghosts can love.
+    if (targetKind === 'rat') {
+      this.handleRatInteract(p, targetId);
+      return;
+    }
+
     if (!p.alive) {
       if (targetKind === 'door') this.handleGhostSpook(p);
+      return;
+    }
+
+    if (p.isRat && ['crate', 'dropped_item', 'prop', 'civilian', 'wall_spell'].includes(targetKind)) {
+      this.ratRefuse(p);
+      return;
+    }
+
+    if (targetKind === 'wall_spell') {
+      this.readWallSpell(p, targetId);
       return;
     }
 
@@ -2141,7 +2227,9 @@ export class GameRoom {
       const idx = this.droppedItems.findIndex((di) => di.id === targetId);
       if (idx === -1) return;
       const di = this.droppedItems[idx];
-      if (this.giveItem(p, di.itemId, di.battery, di.charges || 1, di.ammo ?? null, di.reserve ?? null)) {
+      const newSlot = this.giveItem(p, di.itemId, di.battery, di.charges || 1, di.ammo ?? null, di.reserve ?? null);
+      if (newSlot) {
+        if (Array.isArray(di.pages)) newSlot.pages = [...di.pages];
         this.droppedItems.splice(idx, 1);
         this.broadcastSound('pickup', p.x, p.y, p.z, 6);
       } else {
@@ -2611,174 +2699,161 @@ export class GameRoom {
     this.spawnDroppedItem(itemId, e.x + 0.35, e.y + 0.2, e.z);
   }
 
-  castSpellbook(p, isCursed = false, slot = null, forcedIdx = null) {
+  castSpellbook(p, isCursed = false, slot = null) {
+    if (!this.spellState) return;
+    let codename = null;
     if (slot) {
+      if (!Array.isArray(slot.pages) || slot.pages.length === 0) {
+        slot.pages = rollBookPages(this.spellState, isCursed, Math.max(1, slot.charges ?? 3));
+      }
+      codename = slot.pages.shift();
       slot.charges = (slot.charges ?? 3) - 1;
       if (slot.charges <= 0) {
         const idx = p.slots.indexOf(slot);
         if (idx !== -1) p.slots[idx] = null;
       }
     }
+    const spellId = (codename && this.spellState.idByName[codename]) || rollBookSpell(this.spellState, isCursed);
+    this.castSpell(p, spellId, 'book');
+  }
 
-    // Pick from 12 wild-magic spells (cursed grimoire leans toward chaotic/dangerous outcomes)
-    let spellIdx = forcedIdx;
-    if (spellIdx === null || spellIdx === undefined) {
-      if (isCursed) {
-        spellIdx = Math.random() < 0.45 ? pick([10, 11, 5, 7, 8, 9]) : Math.floor(Math.random() * 12);
-      } else {
-        spellIdx = Math.random() < 0.16 ? pick([10, 11]) : Math.floor(Math.random() * 10);
-      }
-    }
+  // Runs a spell and tells everyone. Only the code name and the visible effect
+  // are announced. Anonymous spells (the rat) hide who cast them.
+  castSpell(p, spellId, source = 'book') {
+    const spell = getSpell(spellId);
+    if (!spell || !this.spellState) return;
+    const codename = this.spellState.nameById[spellId];
+    const effectText = spell.cast(this, p);
+    const fromWall = source === 'wall';
+    const casterName = spell.anonymous ? null : p.name;
 
-    let spellTitle = '';
-    let effectText = '';
-    let kind = 'funny';
-
-    switch (spellIdx) {
-      case 0: {
-        spellTitle = 'EXORZISMUS MAXIMUS!';
-        effectText = 'Goldener Donner betäubt alle Monster in 16m!';
-        kind = 'good';
-        this.entities.stunNear(p.x, p.y, p.z, 16, 7.0);
-        this.awardScore(p, 300, true);
-        break;
-      }
-      case 1: {
-        spellTitle = 'SEGEN DES HAUSMEISTERS!';
-        effectText = 'Volle HP, Nerven & Akkus für das gesamte Team!';
-        kind = 'good';
-        for (const pl of this.players.values()) {
-          if (pl.alive) {
-            pl.hp = 100;
-            pl.sanity = 100;
-            for (const s of pl.slots) if (s) s.battery = 100;
-          }
-        }
-        break;
-      }
-      case 2: {
-        spellTitle = 'SESAM-ÖFFNE-DICH!';
-        effectText = 'Verschlossene Geheimtüren im Haus springen auf!';
-        kind = 'good';
-        for (const did of ['d_pow_secret', 'd_morg_crypt', 'd_corr_suite13', 'd_lib_secret']) {
-          if (this.doorsState[did]) {
-            this.doorsState[did].locked = false;
-            this.doorsState[did].open = true;
-          }
-        }
-        this.onCryptOpened(p);
-        break;
-      }
-      case 3: {
-        spellTitle = 'GOLDREGEN DER NACHTSCHICHT!';
-        effectText = '+55 Trinkgeld für alle & ein Waffen-Drop!';
-        kind = 'good';
-        for (const pl of this.players.values()) {
-          pl.coins += 55;
-          pl.stats.coinsEarned += 55;
-        }
-        this.spawnDroppedItem(pick(['shotgun', 'flare_gun', 'medkit']), p.x, p.y + 0.3, p.z);
-        break;
-      }
-      case 4: {
-        spellTitle = 'GEISTER-RÜCKRUF!';
-        effectText = 'Alle gefallenen Kollegen kehren sofort ins Leben zurück!';
-        kind = 'good';
-        let revived = 0;
-        for (const pl of this.players.values()) {
-          if (!pl.alive) {
-            this.revivePlayer(pl, p);
-            revived++;
-          }
-        }
-        if (revived === 0) {
-          p.hp = 100;
-          effectText = 'Niemand war tot – stattdessen volle Heilung für dich!';
-        }
-        break;
-      }
-      case 5: {
-        spellTitle = 'ROSA PLASTIK-FLUCH!';
-        effectText = 'Das ganze Hotel verfällt in einen pinken Albtraum!';
-        kind = 'funny';
-        this.startPinkNightmare(36);
-        break;
-      }
-      case 6: {
-        spellTitle = 'TURBO-TURBO-BEINE!';
-        effectText = 'Alle rennen 16 Sekunden lang mit irrwitzigem Tempo!';
-        kind = 'funny';
-        for (const pl of this.players.values()) pl.speedBoostTimer = 16;
-        break;
-      }
-      case 7: {
-        spellTitle = 'TÜREN-POLTERGEIST!';
-        effectText = 'Sämtliche unverschlossene Türen knallen wild auf & zu!';
-        kind = 'funny';
-        for (const d of DOORWAYS) {
-          if (d.type === 'door' && !this.doorsState[d.id]?.locked) {
-            this.doorsState[d.id].open = Math.random() < 0.5;
-          }
-        }
-        this.broadcastSound('door_slam', p.x, p.y, p.z, 30);
-        break;
-      }
-      case 8: {
-        spellTitle = 'MODENSCHAU-CHAOS!';
-        effectText = 'Alle Hüte & Farben werden durchgemischt + gratis Tröte!';
-        kind = 'funny';
-        for (const pl of this.players.values()) {
-          pl.hat = pick(PLAYER_HATS).id;
-          pl.color = pick(PLAYER_COLORS).id;
-        }
-        this.spawnDroppedItem('horn', p.x, p.y + 0.25, p.z);
-        break;
-      }
-      case 9: {
-        spellTitle = 'RUTSCH-PARTIE!';
-        effectText = 'Rutschige Öllachen erscheinen rund um dich!';
-        kind = 'funny';
-        for (let i = 0; i < 3; i++) {
-          this.oilPuddles.push({
-            id: `oil_${this.oilSeq++}`,
-            x: p.x + (Math.random() - 0.5) * 3.0,
-            y: p.y + 0.03,
-            z: p.z + (Math.random() - 0.5) * 3.0,
-            ttl: 25,
-          });
-        }
-        break;
-      }
-      case 10: {
-        spellTitle = 'DÄMONEN-BESCHWÖRUNG!!';
-        effectText = 'Aus Versehen einen Höllen-Dämon beschworen!!';
-        kind = 'bad';
-        this.globalBlackoutTimer = 10;
-        this.entities.spawnDaemonNear({ x: p.x, y: p.y, z: p.z });
-        break;
-      }
-      default: {
-        spellTitle = 'FINSTERNIS & KREISCHER!!';
-        effectText = 'Stromausfall + zwei Kreischer stürmen los!';
-        kind = 'bad';
-        this.globalBlackoutTimer = 14;
-        this.entities.spawnRunnerNear({ x: p.x, y: p.y, z: p.z });
-        this.entities.spawnRunnerNear({ x: p.x, y: p.y, z: p.z });
-        break;
-      }
-    }
-
-    this.broadcastSound(kind === 'bad' ? 'jumpscare' : 'spell_good', p.x, p.y, p.z, 26);
+    this.broadcastSound(spell.kind === 'bad' ? 'jumpscare' : 'spell_good', p.x, p.y, p.z, fromWall ? 60 : 26);
     this.broadcast(MSG.SPELL_CAST, {
-      casterName: p.name,
-      spellTitle,
+      casterName,
+      codename,
       effectText,
-      kind,
+      kind: spell.kind,
+      source,
       x: p.x,
       y: p.y,
       z: p.z,
     });
-    this.broadcastFeed(`ZAUBER (${p.name}): ${spellTitle} — ${effectText}`, kind === 'bad' ? 'danger' : 'important');
+    const who = casterName ? `${casterName} ${fromWall ? 'liest die Wandinschrift' : 'liest'}` : 'Jemand flüstert';
+    this.broadcastFeed(`${who} »${codename}«: ${effectText}`, spell.kind === 'bad' ? 'danger' : 'important');
+    if (spell.kind === 'good') this.awardScore(p, fromWall ? 250 : 60, false);
+  }
+
+  spawnWallSpell(announce = false) {
+    if (!this.spellState) return;
+    const spot = pickWallSpot(new Set(this.wallSpells.map((w) => w.roomId)));
+    if (!spot) return;
+    const spellId = rollWallSpellId();
+    const wall = { id: `wall_${this.wallSeq++}`, codename: this.spellState.nameById[spellId], ...spot };
+    this.wallSpells.push(wall);
+    this.wallSpellIds.set(wall.id, spellId);
+    if (announce) this.broadcastFeed('Irgendwo im Haus sind neue Worte an einer Wand erschienen…', 'important');
+  }
+
+  readWallSpell(p, wallId) {
+    const idx = this.wallSpells.findIndex((w) => w.id === wallId);
+    if (idx === -1) return;
+    const wall = this.wallSpells[idx];
+    const near = Math.hypot(wall.pos[0] - p.x, wall.pos[2] - p.z) < 3.5 && Math.abs(wall.pos[1] - 1.65 - p.y) < 1.8;
+    if (!near) return;
+    this.wallSpells.splice(idx, 1);
+    const spellId = this.wallSpellIds.get(wallId);
+    this.wallSpellIds.delete(wallId);
+    this.castSpell(p, spellId, 'wall');
+  }
+
+  // ------------------------------------------------------------ rat curse
+
+  turnIntoRat(victim, caster, opts = {}) {
+    victim.isRat = true;
+    victim.ratCasterId = caster.id;
+    victim.ratSelfLoveTimer = opts.selfLoveSec || 0;
+    victim.ratOrphanTimer = 0;
+    victim.sizeScale = 1;
+    victim.sizeTimer = 0;
+    victim.hidingSpotId = null;
+    if (victim.carryingHeavyId) {
+      const prop = this.quests.props.find((pr) => pr.id === victim.carryingHeavyId);
+      if (prop && prop.carriers) prop.carriers = prop.carriers.filter((cid) => cid !== victim.id);
+      victim.carryingHeavyId = null;
+    }
+    this.broadcastSound('squeak', victim.x, victim.y, victim.z, 18);
+    this.sendTo(victim.id, MSG.EVENT_FEED, {
+      text: 'Du bist eine Ratte! Nur durch einen Akt der Liebe kannst du zurückverwandelt werden.',
+      level: 'danger',
+    });
+    if (caster.id !== victim.id) {
+      this.sendTo(caster.id, MSG.RAT_SECRET, { victimId: victim.id, victimName: victim.name, text: ratHint(victim.name) });
+    }
+  }
+
+  cureRat(victim, text) {
+    victim.isRat = false;
+    victim.ratCasterId = null;
+    victim.ratSelfLoveTimer = 0;
+    victim.ratOrphanTimer = 0;
+    this.broadcastSound('rescue_fanfare', victim.x, victim.y, victim.z, 20);
+    this.broadcastFeed(text, 'good');
+  }
+
+  handleRatInteract(p, targetId) {
+    const rat = this.players.get(targetId);
+    if (!rat || !rat.isRat || rat.id === p.id) return;
+    if (Math.hypot(rat.x - p.x, rat.z - p.z) > 2.4 || Math.abs(rat.y - p.y) > 1.8) return;
+    if (rat.ratCasterId === p.id) {
+      this.cureRat(rat, `Ein Akt der Liebe! ${rat.name} ist wieder ein Mensch.`);
+      this.awardScore(p, 150, false);
+      return;
+    }
+    this.broadcastSound('squeak', rat.x, rat.y, rat.z, 10);
+    this.sendTo(p.id, MSG.EVENT_FEED, {
+      text: pick(['Die Ratte quiekt empört.', 'Die Ratte schnuppert an dir. Mehr passiert nicht.', 'Du streichelst die Ratte. Sie bleibt eine Ratte.']),
+      level: 'info',
+    });
+  }
+
+  ratRefuse(p) {
+    const now = Date.now();
+    if (now - (p.lastRatRefuse || 0) < 1500) return;
+    p.lastRatRefuse = now;
+    this.sendTo(p.id, MSG.EVENT_FEED, { text: 'Als Ratte kommst du da nicht ran. Quiek.', level: 'warn' });
+  }
+
+  updatePlayerMagic(p, dt) {
+    if (p.sizeTimer > 0) {
+      p.sizeTimer -= dt;
+      if (p.sizeTimer <= 0) {
+        p.sizeTimer = 0;
+        p.sizeScale = 1;
+      }
+    }
+    if (!p.isRat) return;
+    if (p.ratSelfLoveTimer > 0) {
+      p.ratSelfLoveTimer -= dt;
+      if (p.ratSelfLoveTimer <= 0) this.cureRat(p, `${p.name} hat gelernt, sich selbst zu lieben, und ist wieder ein Mensch.`);
+      return;
+    }
+    // If the caster left the game, nobody could ever break the curse.
+    const caster = this.players.get(p.ratCasterId);
+    if (!caster || caster.disconnected) {
+      p.ratOrphanTimer += dt;
+      if (p.ratOrphanTimer > 30) this.cureRat(p, `Der Fluch auf ${p.name} verblasst. Niemand ist mehr da, der ihn brechen könnte.`);
+    } else {
+      p.ratOrphanTimer = 0;
+    }
+  }
+
+  clearPlayerMagic(p) {
+    p.isRat = false;
+    p.ratCasterId = null;
+    p.ratSelfLoveTimer = 0;
+    p.ratOrphanTimer = 0;
+    p.sizeScale = 1;
+    p.sizeTimer = 0;
   }
 
   cleanEctoplasm(p, prop) {
@@ -2907,6 +2982,9 @@ export class GameRoom {
     this.quests.startAct(nextAct);
     this.entities.syncForAct(nextAct);
     this.spawnCiviliansForAct(nextAct);
+    if (this.spellState && Math.random() < 0.15 + this.spellState.moon.wallBonus * 0.5) {
+      this.spawnWallSpell(true);
+    }
 
     const chapTitle = CHAPTER_TITLES[nextAct - 1] || `KAPITEL ${nextAct}`;
     const routeText =
@@ -3045,6 +3123,8 @@ export class GameRoom {
       invertSec: Math.ceil(p.invertTimer || 0),
       screamSec: Math.ceil(p.screamTimer || 0),
       slowSec: Math.ceil(p.slowTimer || 0),
+      isRat: Boolean(p.isRat),
+      size: Number((p.sizeScale || 1).toFixed(2)),
     }));
 
     const entitiesState = this.entities.entities
@@ -3111,6 +3191,7 @@ export class GameRoom {
       entities: entitiesState,
       props: propsState,
       droppedItems: this.droppedItems,
+      wallSpells: this.wallSpells.map(({ id, codename, pos, rotY }) => ({ id, codename, pos, rotY })),
       saltPatches: this.saltPatches,
       flares: this.flares,
       oilPuddles: this.oilPuddles,

@@ -49,6 +49,7 @@ export const MSG = {
   CIVILIAN_EVENT: 'civilian_event',
   PINK_NIGHTMARE: 'pink_nightmare',
   SPELL_CAST: 'spell_cast',
+  RAT_SECRET: 'rat_secret',
   DILEMMA_PROMPT: 'dilemma_prompt',
   DILEMMA_RESULT: 'dilemma_result',
   PUZZLE_PROMPT: 'puzzle_prompt',
