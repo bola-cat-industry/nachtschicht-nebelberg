@@ -16,7 +16,7 @@
   <img src="docs/screenshots/einladung.png" alt="Einladungsansicht: Name ist vorausgefüllt, ein Klick auf Beitreten" width="355">
   <img src="docs/screenshots/schicht-tafel.png" alt="Schicht-Tafel mit Haupt- und Nebenaufträgen im Spiel" width="355">
 </p>
-<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.6.0.</sub>
+<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.7.0.</sub>
 
 ## Inhalt
 
@@ -122,7 +122,9 @@ Je mehr Leute, desto mehr Grafik auf einmal (Taschenlampen, Figuren). Auf schwac
 ## Das Haus und seine Bewohner
 
 - **Haus Nebelberg** hat drei Etagen und seit 1.6.0 einen Westflügel mit Wintergarten, Gewächshaus, Friedhofsweg und Gärtnerhaus.
-- **Die Hauptmission:** Die verfluchte Leiche des Gründers liegt irgendwo im verborgenen Untergeschoss, jede Runde woanders. Verbrannt werden kann sie nur in einem einzigen Ofen, und der steht nicht in der Nähe. Beim Tragen stöhnt sie und lockt Monster an.
+- **Die Hauptmission:** Die verfluchte Leiche des Gründers liegt irgendwo im verborgenen Untergeschoss, jede Runde woanders. Verbrannt werden kann sie nur in einem einzigen Ofen, der noch brennt, und der steht nicht in der Nähe. Beim Tragen stöhnt sie und lockt Monster an.
+- **Jede Runde anders:** Welcher Ofen brennt, wo Schlüssel und Benzin liegen, welche Türen verbarrikadiert sind, wo die Monster starten und wo Fallen lauern, wird jede Runde neu ausgelost.
+- **Fallen:** Bärenfallen halten fest und machen Lärm, Falltüren schicken einen eine Etage tiefer. Wer mit der Taschenlampe auf den Boden schaut, sieht sie rechtzeitig. Monster tappen übrigens auch hinein.
 - **Die Monster** halten mehr aus und treffen härter. Einige werfen mit dem, was sie in der Hand haben. Wer früh genug zur Seite springt, weicht aus.
 - **Der Springteufel** ist selten und gefährlich. Wer eine Spieluhr hört, die immer schneller wird, sollte sich beeilen.
 
@@ -182,7 +184,8 @@ npm run dev:client   # Vite mit Hot Reload auf :5173 (leitet /ws an :3000 weiter
 ```
 
 ```bash
-npm test   # Zugang, Abschließen, Entfernen und alle Zauber
+npm run lint   # findet Tippfehler und fehlende Imports, bevor sie das Spiel im Browser abstürzen lassen
+npm test       # Zugang, Abschließen, Entfernen, Zauber, Monster, Karte, Fallen
 ```
 
 Die CI baut das Spiel bei jedem Push mit Node 22 und 24, prüft, ob der Server startet und die Seite ausliefert, und führt `npm test` aus: Integrationstests gegen den echten Server (Zugangsschlüssel, Namen, Raum abschließen, Entfernen, kaputte Nachrichten) und Tests für Zauber, Schicksale, Monster-Waffen, den Springteufel, die Karte und die Leichen-Mission. Die übrigen Aufträge und die Gegner-KI im Detail sind noch nicht getestet.
