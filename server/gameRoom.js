@@ -1199,6 +1199,15 @@ export class GameRoom {
               if (cp) cp.stats.teamCarrySec += dt;
             }
           }
+          // The cursed corpse groans while it is carried and draws monsters in.
+          if (prop.isCorpse) {
+            prop.groanTimer = (prop.groanTimer ?? 6) - dt;
+            if (prop.groanTimer <= 0) {
+              prop.groanTimer = 9 + Math.random() * 6;
+              this.entities.emitNoise(prop.pos.x, prop.pos.y, prop.pos.z, 30, 1.6, prop.carriers[0]);
+              this.broadcastSound('whisper_mimic', prop.pos.x, prop.pos.y, prop.pos.z, 24);
+            }
+          }
           const rm = getRoomAt(prop.pos.x, prop.pos.y, prop.pos.z);
           if (!prop.isCorpse && rm && rm.id === 'lobby' && prop.pos.z < 5.0) {
             prop.carriers.forEach((cid) => {
@@ -2418,7 +2427,7 @@ export class GameRoom {
 
       case 'exit_door': {
         if (!this.quests.unlockedFlags.exitUnlocked) {
-          this.sendTo(p.id, MSG.ERROR, { message: 'Die Ausgangstür ist verriegelt! Verbrennt die verfluchte Leiche aus der Krypta [UG]!' });
+          this.sendTo(p.id, MSG.ERROR, { message: 'Die Ausgangstür ist verriegelt! Verbrennt zuerst die verfluchte Leiche im Ofen des Gärtnerhauses (EG, ganz im Westen)!' });
           this.broadcastSound('locked', p.x, p.y, p.z, 10);
           return;
         }
@@ -2426,8 +2435,21 @@ export class GameRoom {
         break;
       }
 
-      case 'crematorium':
+      case 'crematorium': {
+        this.sendTo(p.id, MSG.EVENT_FEED, {
+          text: 'Das Krematorium ist seit 1924 erloschen. Auf einem verkohlten Zettel steht: „Der Gärtner verbrennt alles im Ofen hinter dem Gewächshaus.“',
+          level: 'info',
+        });
+        break;
+      }
       case 'boiler_furnace': {
+        this.sendTo(p.id, MSG.EVENT_FEED, {
+          text: 'Viel zu klein für eine ganze Leiche. Der große Ofen steht im Gärtnerhaus, ganz im Westen des Erdgeschosses.',
+          level: 'info',
+        });
+        break;
+      }
+      case 'garden_furnace': {
         this.burnFounderCorpse(p, term.kind);
         break;
       }
@@ -2707,15 +2729,15 @@ export class GameRoom {
       p.carryingHeavyId === corpse.id ||
       Math.hypot(corpse.pos.x - p.x, corpse.pos.z - p.z) < 5.5;
     if (!nearFurnace) {
-      this.sendTo(p.id, MSG.ERROR, { message: 'Bringt zuerst die Verfluchte Leiche aus der Krypta [UG] hierher!' });
+      this.sendTo(p.id, MSG.ERROR, { message: 'Bringt zuerst die verfluchte Leiche aus dem Untergeschoss hierher!' });
       return;
     }
 
-    if (furnaceKind === 'crematorium') {
+    if (furnaceKind === 'garden_furnace') {
       const hasFuel = p.slots.some((s) => s && (s.itemId === 'lighter_fuel' || s.itemId === 'flare_gun'));
       if (!hasFuel) {
         this.sendTo(p.id, MSG.ERROR, {
-          message: 'Kein Feuer! Holt Weih-Benzin & Zünder (Küche/Heizung) oder schleppt die Leiche zum Heizungs-Hochofen!',
+          message: 'Der Ofen ist kalt! Holt Weih-Benzin und Zünder (liegen in Küche und Heizungskeller) oder schießt mit der Leuchtpistole hinein.',
         });
         return;
       }

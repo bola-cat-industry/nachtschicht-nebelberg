@@ -168,14 +168,22 @@ export class QuestDirector {
 
   initMainCampaign() {
     const qid = `q_campaign_${this.questIdSeq++}`;
+    // The founder never lies in the same place twice.
+    const corpseSpot = pick([
+      { roomId: 'secret_crypt', x: 8.0, z: -22.5 },
+      { roomId: 'secret_crypt', x: 18.5, z: -20.0 },
+      { roomId: 'secret_crypt', x: -1.5, z: -24.5 },
+      { roomId: 'secret_passage', x: -17.0, z: -22.0 },
+      { roomId: 'secret_passage', x: -8.0, z: -24.5 },
+    ]);
     this.spawnProp({
       questId: qid,
       persistent: true,
       kind: 'heavy_relic',
       isCorpse: true,
-      roomId: 'secret_crypt',
-      pos: { x: 8.0, y: -4.5 + 0.5, z: -22.5 },
-      label: 'Verfluchte Leiche des Gründers (Schwer – zum Ofen tragen!)',
+      roomId: corpseSpot.roomId,
+      pos: { x: corpseSpot.x, y: -4.5 + 0.5, z: corpseSpot.z },
+      label: 'Verfluchte Leiche des Gründers (schwer, zum Ofen im Gärtnerhaus tragen!)',
       carriers: [],
     });
     // Pink Nightmare trigger record in Ballroom
@@ -193,7 +201,7 @@ export class QuestDirector {
       type: 'campaign',
       title: 'HAUPTMISSION: Der verborgene Fluch',
       description:
-        'Gerüchte sprechen von einem verborgenen Gang tief im Untergeschoss [UG]. Findet einen Weg hinein, bergt die verfluchten Überreste und vernichtet sie im Feuer, um den Fluch zu brechen!',
+        'Irgendwo hinter einem verborgenen Gang im Untergeschoss [UG] liegt die Leiche des Gründers. Findet sie, schleppt sie (am besten zu zweit) bis ins Gärtnerhaus ganz im Westen des Erdgeschosses und verbrennt sie dort mit Weih-Benzin. Vorsicht: Die Leiche stöhnt beim Tragen und lockt Monster an.',
       progress: 0,
       target: 3,
       reward: 150,

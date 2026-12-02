@@ -373,7 +373,7 @@ export const ITEMS = {
     id: 'lighter_fuel',
     name: 'Weih-Benzin & Zünder',
     price: 0,
-    description: 'Entzündet verfluchte Überreste im Krematoriums-Ofen.',
+    description: 'Entzündet verfluchte Überreste im Ofen des Gärtnerhauses.',
   },
   crypt_key: {
     id: 'crypt_key',

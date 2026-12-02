@@ -462,7 +462,7 @@ export class WorldScene {
         keys.position.set(0, 0.78, 0.65);
         mesh.add(body, keys);
         mesh.position.set(t.pos[0], t.pos[1], t.pos[2]);
-      } else if (t.kind === 'crematorium' || t.kind === 'boiler_furnace') {
+      } else if (t.kind === 'crematorium' || t.kind === 'boiler_furnace' || t.kind === 'garden_furnace') {
         mesh = new THREE.Group();
         const iron = new THREE.Mesh(
           new THREE.BoxGeometry(2.4, 2.6, 2.2),
@@ -471,7 +471,7 @@ export class WorldScene {
         iron.position.y = 1.3;
         const fire = new THREE.Mesh(
           new THREE.BoxGeometry(1.4, 1.1, 0.2),
-          new THREE.MeshBasicMaterial({ color: t.kind === 'boiler_furnace' ? 0xff5511 : 0xaa3311 })
+          new THREE.MeshBasicMaterial({ color: t.kind === 'crematorium' ? 0x1a1010 : t.kind === 'garden_furnace' ? 0xff7a1a : 0xff5511 })
         );
         fire.position.set(0, 0.9, 1.06);
         const grate = new THREE.Mesh(
