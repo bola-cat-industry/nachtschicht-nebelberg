@@ -1,5 +1,5 @@
 import { ROOMS, ROOM_MAP, getRoomCenter, getFloorY } from '../shared/mapData.js';
-import { MATCH_PRESETS } from '../shared/constants.js';
+import { BIG_GROUP, MATCH_PRESETS } from '../shared/constants.js';
 
 function randInt(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -237,7 +237,9 @@ export class QuestDirector {
       const q = this.createMainQuest();
       if (q) this.activeQuests.push(q);
     }
-    for (let i = 0; i < this.preset.sidePerAct; i++) {
+    // One extra side task per act for big groups, so everyone has something to do.
+    const extraSide = this.playerCount >= BIG_GROUP ? 1 : 0;
+    for (let i = 0; i < this.preset.sidePerAct + extraSide; i++) {
       const sq = this.createSideQuest();
       if (sq) this.activeQuests.push(sq);
     }
