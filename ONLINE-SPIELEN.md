@@ -6,7 +6,13 @@ Hier sind sichere und kostenlose Wege dafür:
 
 ---
 
-## Option 1: Cloudflare Quick Tunnel (empfohlen, sofort startklar)
+## Option 1: `npm run online` (empfohlen)
+
+Ein Befehl macht alles: Build, Server mit geheimem Zugangsschlüssel, HTTPS-Tunnel, fertiger Einladungslink in der Zwischenablage. Details im [README](README.md#mit-freunden-online-spielen). Einmalig vorher `brew install cloudflared`.
+
+Wer es lieber von Hand macht, findet hier die Einzelschritte (dann **ohne** Zugangsschlüssel, jeder mit der Adresse kommt rein):
+
+## Option 1b: Cloudflare Quick Tunnel von Hand
 - **Kostenlos & ohne Account**
 - **Sicher:** Dein Heimnetz/IP bleibt verborgen, du öffnest **keine Router-Ports**, und nach dem Spieleabend beendest du den Tunnel einfach wieder (`Ctrl+C`).
 - **Echtes HTTPS:** Browser-Mikrofon + WebSocket laufen sofort bei allen Freunden.
