@@ -21,9 +21,10 @@ const MAX_ROOMS = 20;
 const ROOM_CODE_RE = /^[A-Z0-9]{1,6}$/;
 
 // Per-connection flood guard (token buckets). A normal client sends input at 20 Hz
-// plus short bursts (shots, ICE candidates when voice starts), well inside this.
-const MSG_BURST = 120; // messages
-const MSG_PER_SEC = 60;
+// plus short bursts: joining a full room of 10 opens voice to 9 peers at once,
+// each with an offer or answer and a handful of ICE candidates.
+const MSG_BURST = 300; // messages
+const MSG_PER_SEC = 100;
 const BYTES_BURST = 768 * 1024; // room for a few voice clips or photos at once
 const BYTES_PER_SEC = 192 * 1024;
 
@@ -68,6 +69,12 @@ const wss = new WebSocketServer({
   path: '/ws',
   // Largest legit message is a voice clip (< 180 kB base64).
   maxPayload: 256 * 1024,
+  // The world state is repetitive JSON and shrinks a lot when compressed.
+  // That matters because it all goes through the host's home upload.
+  perMessageDeflate: {
+    zlibDeflateOptions: { level: 3 },
+    threshold: 1024,
+  },
   verifyClient: ({ req }) => {
     const url = new URL(req.url, 'http://localhost');
     return keyMatches(url.searchParams.get('key'));

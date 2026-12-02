@@ -1,9 +1,9 @@
 {
   "name": "nachtschicht-nebelberg",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
-  "description": "6-Spieler 3D-Co-Op-Horror-Spiel mit Proximity-Voice-Chat",
+  "description": "3D-Co-Op-Horror-Spiel für bis zu 10 Leute mit Proximity-Voice-Chat",
   "license": "MIT",
   "repository": {
     "type": "git",

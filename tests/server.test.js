@@ -240,7 +240,7 @@ describe('robustness', () => {
   test('a flooding connection gets dropped, the server stays up', async () => {
     const c = await connect();
     const closed = new Promise((resolve) => c.ws.once('close', (code) => resolve(code)));
-    for (let i = 0; i < 400; i++) c.send('chat_message', { text: 'spam' });
+    for (let i = 0; i < 1000; i++) c.send('chat_message', { text: 'spam' });
     assert.equal(await closed, 1008);
 
     const other = await connect();

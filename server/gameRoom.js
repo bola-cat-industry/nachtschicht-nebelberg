@@ -1,5 +1,6 @@
 import {
   MAX_PLAYERS,
+  BIG_GROUP,
   TICK_RATE,
   TICK_DT,
   PLAYER_COLORS,
@@ -45,6 +46,17 @@ import {
   rollWallCount,
   rollWallSpellId,
 } from './spells.js';
+
+// Full world state every 2 seconds (at 20 ticks per second).
+const FULL_STATE_EVERY = 40;
+
+// Standing spots in the lobby: two rows of five, so ten people fit between
+// the reception desk and the walls.
+function lobbySpot(idx, z0 = 6.5) {
+  const col = idx % 5;
+  const row = Math.floor(idx / 5) % 2;
+  return { x: (col - 2) * 1.3, z: z0 + row * 1.2 };
+}
 
 // What the caster of a rat curse is told, privately. Everyone else only hears
 // that "an act of love" breaks it.
@@ -110,6 +122,11 @@ export class GameRoom {
     this.wallSpells = [];
     this.wallSpellIds = new Map();
     this.wallSeq = 1;
+    // World state: slow-changing parts are only sent when they change, when
+    // someone joins, and every FULL_STATE_EVERY ticks as a safety net.
+    this.slowStateCache = new Map();
+    this.forceFullState = true;
+    this.stateTick = 0;
     this.phase = 'lobby';
     this.presetId = 'standard';
     this.players = new Map();
@@ -255,6 +272,7 @@ export class GameRoom {
         reclaim.id = id;
         reclaim.disconnected = false;
         reclaim.clientId = clientId;
+        this.forceFullState = true;
         if (clientId) this.memberClients.add(clientId);
         reclaim.input = { f: 0, r: 0, sprint: false, crouch: false, yaw: reclaim.yaw, pitch: reclaim.pitch };
         this.players.set(id, reclaim);
@@ -308,14 +326,14 @@ export class GameRoom {
     }
 
     if (connectedPlayers.length >= MAX_PLAYERS) {
-      return { error: 'Raum ist bereits voll (max. 6 Spieler).' };
+      return { error: `Raum ist bereits voll (max. ${MAX_PLAYERS} Spieler).` };
     }
     if (this.phase === 'ended') {
       return { error: 'Die Runde ist gerade vorbei. Bitte kurz warten bis der Host neu startet.' };
     }
 
     const idx = this.players.size;
-    const spawnOffset = (idx - 2.5) * 1.1;
+    const spot = lobbySpot(idx);
     const isPlayingJoin = this.phase === 'playing';
     const player = {
       id,
@@ -323,9 +341,9 @@ export class GameRoom {
       role: PLAYER_ROLES[idx % PLAYER_ROLES.length],
       color: PLAYER_COLORS[idx % PLAYER_COLORS.length].id,
       hat: PLAYER_HATS[idx % PLAYER_HATS.length].id,
-      x: isPlayingJoin ? 0 : spawnOffset,
+      x: isPlayingJoin ? 0 : spot.x,
       y: 0,
-      z: isPlayingJoin ? 7.2 : 6.5,
+      z: isPlayingJoin ? 7.2 : spot.z,
       yaw: Math.PI,
       pitch: 0,
       crouching: false,
@@ -396,6 +414,7 @@ export class GameRoom {
 
     player.clientId = clientId;
     if (clientId) this.memberClients.add(clientId);
+    this.forceFullState = true;
     if (!this.hostId) this.hostId = id;
     this.players.set(id, player);
     this.sockets.set(id, ws);
@@ -735,6 +754,7 @@ export class GameRoom {
     this.spellState = createSpellState();
     this.wallSpells = [];
     this.wallSpellIds.clear();
+    this.forceFullState = true;
 
     this.quests = new QuestDirector(this.presetId, this.players.size);
     this.quests.initMainCampaign();
@@ -783,6 +803,7 @@ export class GameRoom {
     this.spawnDroppedItem('lighter_fuel', boilPos.x + 2.0, boilPos.y + 0.35, boilPos.z);
 
     this.entities = new EntityManager(this);
+    this.entities.bigGroup = this.players.size >= BIG_GROUP;
     this.entities.syncForAct(1);
 
     const wallCount = rollWallCount(this.spellState);
@@ -796,9 +817,10 @@ export class GameRoom {
     const shuffledTics = [...SECRET_TICS].sort(() => Math.random() - 0.5);
     let idx = 0;
     for (const p of this.players.values()) {
-      p.x = (idx - (this.players.size - 1) * 0.5) * 1.25;
+      const start = lobbySpot(idx, 7.2);
+      p.x = start.x;
       p.y = 0;
-      p.z = 7.2;
+      p.z = start.z;
       p.yaw = Math.PI;
       p.alive = true;
       p.hp = 100;
@@ -986,9 +1008,10 @@ export class GameRoom {
       p.sanity = 100;
       p.stamina = 100;
       p.hidingSpotId = null;
-      p.x = (idx - 2) * 1.1;
+      const spot = lobbySpot(idx);
+      p.x = spot.x;
       p.y = 0;
-      p.z = 6.5;
+      p.z = spot.z;
       p.carryingHeavyId = null;
       p.carryingQuestItems = [];
       p.blindTimer = 0;
@@ -3202,7 +3225,32 @@ export class GameRoom {
       timeLeft: typeof q.timeLeft === 'number' ? Math.ceil(q.timeLeft) : null,
     }));
 
+    const slow = {
+      roomPower: this.roomPower,
+      manualLightsOff: this.manualLightsOff,
+      doors: this.doorsState,
+      crates: cratesOut,
+      props: propsState,
+      droppedItems: this.droppedItems,
+      wallSpells: this.wallSpells.map(({ id, codename, pos, rotY }) => ({ id, codename, pos, rotY })),
+      saltPatches: this.saltPatches,
+      quests: questsState,
+    };
+    this.stateTick++;
+    const full = this.forceFullState || this.stateTick % FULL_STATE_EVERY === 0;
+    this.forceFullState = false;
+    const changed = {};
+    for (const [key, value] of Object.entries(slow)) {
+      const json = JSON.stringify(value);
+      if (full || this.slowStateCache.get(key) !== json) {
+        changed[key] = value;
+        this.slowStateCache.set(key, json);
+      }
+    }
+
     this.broadcast(MSG.WORLD_STATE, {
+      full,
+      ...changed,
       act: this.quests.act,
       maxActs: this.quests.maxActs,
       elapsedSec: Math.round(this.elapsedSec),
@@ -3210,20 +3258,11 @@ export class GameRoom {
       globalBlackout: this.globalBlackoutTimer > 0,
       alarmActive: this.alarmTimer > 0,
       pinkNightmare: this.pinkNightmareTimer > 0,
-      roomPower: this.roomPower,
-      manualLightsOff: this.manualLightsOff,
-      doors: this.doorsState,
-      crates: cratesOut,
       players: playersState,
       entities: entitiesState,
-      props: propsState,
-      droppedItems: this.droppedItems,
-      wallSpells: this.wallSpells.map(({ id, codename, pos, rotY }) => ({ id, codename, pos, rotY })),
-      saltPatches: this.saltPatches,
       flares: this.flares,
       oilPuddles: this.oilPuddles,
       civilians: this.civilians,
-      quests: questsState,
     });
   }
 }

@@ -1,4 +1,6 @@
-export const MAX_PLAYERS = 6;
+export const MAX_PLAYERS = 10;
+// From this many players on, the house gets extra monsters and tasks.
+export const BIG_GROUP = 7;
 export const TICK_RATE = 20;
 export const TICK_DT = 1 / TICK_RATE;
 
@@ -102,6 +104,10 @@ export const PLAYER_COLORS = [
   { id: 'cobalt', name: 'Sicherheits-Blau', hex: '#4f7ee8' },
   { id: 'plum', name: 'Samt-Violett', hex: '#a45de2' },
   { id: 'moss', name: 'Hausmeister-Grün', hex: '#5da657' },
+  { id: 'pumpkin', name: 'Kürbis-Orange', hex: '#e8742c' },
+  { id: 'rose', name: 'Rezeptions-Rosa', hex: '#e06aa8' },
+  { id: 'bone', name: 'Laken-Weiß', hex: '#d9d4c7' },
+  { id: 'coffee', name: 'Kaffee-Braun', hex: '#8a5a3c' },
 ];
 
 export const PLAYER_HATS = [
@@ -120,6 +126,10 @@ export const PLAYER_ROLES = [
   'Sicherheit',
   'Sanitäter',
   'Küchenhilfe',
+  'Liftboy',
+  'Rezeption',
+  'Gärtnerei',
+  'Archiv',
 ];
 
 export const ITEMS = {
