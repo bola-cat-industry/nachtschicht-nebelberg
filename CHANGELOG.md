@@ -6,6 +6,7 @@ Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelo
 
 ### Geändert
 - Express 5 statt 4 (Express 4 bekommt nur noch Wartungsupdates).
+- Vite 8 statt 6 (schnellerer Build) und three.js 0.187 statt 0.174.
 
 ## [1.1.0] - 2026-12-02
 
