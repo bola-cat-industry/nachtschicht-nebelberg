@@ -398,7 +398,7 @@ input, select {
 }
 
 .inv-slot {
-  width: 118px;
+  width: 104px;
   padding: 7px 8px;
   background: rgba(14, 12, 14, 0.86);
   border: 1px solid #45392c;
@@ -1057,3 +1057,24 @@ input, select {
   margin-bottom: 4px;
   text-transform: uppercase;
 }
+
+.fates-panel {
+  margin-top: 8px;
+  width: 340px;
+  background: rgba(30, 14, 40, 0.82);
+  border: 1px solid #b06ae0;
+  padding: 6px 8px;
+  font-size: 11px;
+  color: #f1e2ff;
+}
+.fates-title {
+  font-weight: bold;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  font-size: 10px;
+  color: #d9a6ff;
+  margin-bottom: 4px;
+}
+.fate-row { padding: 3px 0; border-top: 1px solid rgba(176, 106, 224, 0.25); }
+.fate-row:first-of-type { border-top: none; }
+.fate-blame { color: #ffb3d9; font-size: 10px; }
