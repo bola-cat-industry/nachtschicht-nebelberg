@@ -2,11 +2,16 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
-## [Unreleased]
+## [1.1.1] - 2026-12-02
 
 ### Geändert
 - Express 5 statt 4 (Express 4 bekommt nur noch Wartungsupdates).
 - Vite 8 statt 6 (schnellerer Build) und three.js 0.187 statt 0.174.
+- Neue Versionen bekommen automatisch einen Tag und ein GitHub Release mit ZIP zum Herunterladen.
+
+### Sicherheit
+- Die Spielseite wird einmal beim Start geladen statt bei jedem Aufruf von der Festplatte gelesen (Fund von CodeQL: viele Anfragen hätten den Server ausbremsen können).
+- Raum-Codes entstehen mit sicherem Zufall.
 
 ## [1.1.0] - 2026-12-02
 
