@@ -6,3 +6,16 @@ import * as THREE from 'three';
 export function litMaterial({ roughness, metalness, ...opts } = {}) {
   return new THREE.MeshLambertMaterial(opts);
 }
+
+// Frees the GPU memory of an object that was removed from the scene for good.
+// Without this every rebuilt player figure stayed in memory until the tab closed.
+export function disposeObject(obj) {
+  obj.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of mats) {
+      if (m.map) m.map.dispose();
+      m.dispose();
+    }
+  });
+}

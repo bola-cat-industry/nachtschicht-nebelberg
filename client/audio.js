@@ -395,6 +395,15 @@ export class SoundEngine {
         this.playTone(98, 1.1, 'sawtooth', 0.32);
         this.playTone(147, 0.9, 'triangle', 0.24);
         break;
+      case 'bear_trap':
+        this.playNoise(0.08, 3200, 0.6, out);
+        this.playTone(900, 0.12, 'square', 0.4, out, 300);
+        setTimeout(() => this.playTone(1400, 0.25, 'triangle', 0.15, out, 1300), 60);
+        break;
+      case 'trapdoor':
+        this.playTone(240, 0.3, 'sawtooth', 0.25, out, 120);
+        setTimeout(() => this.playNoise(0.3, 220, 0.45, out), 280);
+        break;
       case 'throw':
         this.playNoise(0.28, 900, 0.22, out);
         this.playTone(300, 0.25, 'triangle', 0.1, out, 120);

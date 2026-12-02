@@ -15,6 +15,7 @@ import { NetworkClient } from './network.js';
 import { SoundEngine } from './audio.js';
 import { VoiceManager } from './voice.js';
 import { WorldScene } from './world.js';
+import { disposeObject } from './materials.js';
 import { createPlayerAvatar, updatePlayerAvatar } from './avatars.js';
 import { PlayerController } from './player.js';
 
@@ -1432,6 +1433,9 @@ function updateHud(me) {
   }
 
   document.getElementById('rat-overlay').classList.toggle('hidden', !me.isRat);
+  const trapped = me.alive && (me.trappedSec || 0) > 0;
+  document.getElementById('trap-overlay').classList.toggle('hidden', !trapped);
+  if (trapped) document.getElementById('trap-tag').textContent = `BÄRENFALLE! (${me.trappedSec}s)`;
   renderFatesPanel(latestWorld.fates || [], latestWorld.players || []);
 
   const invOv = document.getElementById('invert-overlay');
@@ -1638,6 +1642,7 @@ function animate(now) {
     // Colour or hat changed (spells, clone shift): rebuild the figure.
     if (av && (av.userData.colorId !== rp.color || av.userData.hatId !== rp.hat)) {
       scene.remove(av);
+      disposeObject(av);
       remoteAvatars.delete(rp.id);
       av = null;
     }
@@ -1651,6 +1656,7 @@ function animate(now) {
   for (const [id, av] of remoteAvatars.entries()) {
     if (!seenRemote.has(id)) {
       scene.remove(av);
+      disposeObject(av);
       remoteAvatars.delete(id);
     }
   }
