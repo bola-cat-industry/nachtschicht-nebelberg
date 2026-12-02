@@ -22,6 +22,7 @@ import {
   makeFloorMapTexture,
 } from './textures.js';
 import { createEntityContainer, updateEntityVisual } from './avatars.js';
+import { buildDecorMeshes } from './decor.js';
 
 export class WorldScene {
   constructor(scene) {
@@ -60,6 +61,7 @@ export class WorldScene {
     this.scene.add(this.polaroidWallGroup);
     this.buildArchitecture();
     this.buildDecorAndTerminals();
+    this.decorMeshes = buildDecorMeshes(this.scene);
   }
 
   buildArchitecture() {
@@ -678,6 +680,8 @@ export class WorldScene {
     }
 
     this.assignLightPool(playerPos, curFloor, isCctvMode, state);
+    // Furniture of other floors cannot be seen anyway.
+    for (const [floor, mesh] of this.decorMeshes) mesh.visible = isCctvMode || floor === curFloor;
 
     // 3. Sync Quest Props
     const seenProps = new Set();
