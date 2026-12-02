@@ -1,0 +1,63 @@
+name: Release
+
+# Creates tag and GitHub Release automatically once main carries a version
+# that has no release yet. Runs only after CI is green for that commit.
+# Version and notes come from package.json and CHANGELOG.md.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  # Manual catch-up: Actions, Release, Run workflow.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never two releases at once, both could create the same tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Only after a green CI run for a push to main, never for PRs.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # only this job may create tags and releases
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Read version and notes
+        id: info
+        run: node .github/scripts/release-info.mjs
+        env:
+          PACKAGES: package.json
+          CHANGELOG: CHANGELOG.md
+
+      - name: Create release if the version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.info.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v$VERSION already exists, nothing to do."
+            exit 0
+          fi
+          gh release create "v$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --title "v$VERSION" \
+            --notes-file release-notes.md
+          echo "v$VERSION published."

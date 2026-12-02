@@ -55,11 +55,11 @@ npm run build
 npm start
 ```
 
-Ohne Git: oben auf **Code** → **Download ZIP**, entpacken, im Terminal in den Ordner wechseln und dieselben drei `npm`-Befehle ausführen.
+Ohne Git: die [neueste Version](https://github.com/bola-cat-industry/nachtschicht-nebelberg/releases/latest) öffnen, unten **Source code (zip)** laden, entpacken, im Terminal in den Ordner wechseln und `npm ci` ausführen.
 
 Danach entweder `npm run online` (mit Freunden übers Internet) oder nur `npm start` und `http://localhost:3000` öffnen (allein am eigenen Rechner testen).
 
-**Aktualisieren:** `git pull`, dann `npm ci` und neu starten (`npm run online` baut automatisch neu).
+**Aktualisieren:** `git pull` (oder neue ZIP laden), dann `npm ci` und neu starten (`npm run online` baut automatisch neu).
 
 ## Mit Freunden online spielen
 
@@ -123,7 +123,7 @@ Die CI baut das Spiel bei jedem Push mit Node 22 und 24 und prüft, ob der Serve
 
 ## Versionen
 
-Änderungen stehen im [CHANGELOG.md](CHANGELOG.md).
+Änderungen stehen im [CHANGELOG.md](CHANGELOG.md), Versionen nach [SemVer](https://semver.org/lang/de/). Tag (`vX.Y.Z`) und [GitHub Release](https://github.com/bola-cat-industry/nachtschicht-nebelberg/releases) mit ZIP entstehen automatisch, sobald eine neue Version in `package.json` auf `main` landet und die CI grün ist. Für eine neue Version also nur `version` in `package.json` und `package-lock.json` erhöhen und einen passenden Abschnitt im Changelog anlegen.
 
 ## Projektstruktur
 
