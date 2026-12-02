@@ -966,3 +966,26 @@ input, select {
   font-size: 14px;
   line-height: 1.5;
 }
+
+.player-list li { align-items: center; gap: 10px; }
+.player-list li > span:first-child { flex: 1; }
+
+.btn-kick {
+  padding: 3px 8px;
+  background: #3a1a1a;
+  color: #f1c4c4;
+  border: 1px solid #7a2c2c;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.btn-kick:hover { background: #572424; }
+
+.lock-badge {
+  margin-left: 8px;
+  padding: 2px 8px;
+  background: #5a2a2a;
+  color: #f6d7d7;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}

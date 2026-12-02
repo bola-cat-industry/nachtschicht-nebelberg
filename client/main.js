@@ -59,6 +59,8 @@ let currentPhase = 'lobby';
 let lastJoinName = '';
 let lastRoomCode = '';
 let reconnecting = false;
+let kicked = false;
+let roomLocked = false;
 let latestWorld = null;
 let remoteAvatars = new Map();
 let polaroids = [];
@@ -95,6 +97,28 @@ const chatLog = document.getElementById('chat-log');
 const urlParams = new URLSearchParams(location.search);
 const inviteRoom = (urlParams.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
 net.key = urlParams.get('key') || '';
+
+// Random id for this browser. The host's "Entfernen" bans this id for the room.
+// getRandomValues also works on plain http, randomUUID would not.
+function loadClientId() {
+  let id = '';
+  try {
+    id = localStorage.getItem('nn-client') || '';
+  } catch {
+    // Storage blocked, the id then only lives until the page is closed
+  }
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    try {
+      localStorage.setItem('nn-client', id);
+    } catch {
+      // Not important
+    }
+  }
+  return id;
+}
+const clientId = loadClientId();
 
 const RANDOM_NAMES = [
   'Nachtwächter', 'Hausmeisterin', 'Pagenjunge', 'Zimmermädchen', 'Portier',
@@ -173,7 +197,7 @@ document.getElementById('btn-join').addEventListener('click', async () => {
 
   try {
     await net.connect();
-    net.send(MSG.JOIN_ROOM, { name, roomCode });
+    net.send(MSG.JOIN_ROOM, { name, roomCode, clientId });
   } catch {
     errEl.textContent = net.key
       ? 'Kein Zugang: Der Einladungslink ist abgelaufen oder unvollständig. Frag nach einem neuen Link.'
@@ -201,6 +225,10 @@ document.getElementById('btn-copy-link').addEventListener('click', () => {
   pushFeed(`Einladungs-Link kopiert: ${link}`, 'good');
 });
 
+document.getElementById('btn-lock').addEventListener('click', () => {
+  net.send(MSG.LOCK_ROOM, { locked: !roomLocked });
+});
+
 document.getElementById('btn-lobby-mute').addEventListener('click', () => {
   voice.setMuted(!voice.micMuted);
   document.getElementById('btn-lobby-mute').textContent = `Mikrofon: ${voice.micMuted ? 'AUS' : 'AN'}`;
@@ -226,14 +254,24 @@ net.on(MSG.WELCOME, (msg) => {
   document.getElementById('room-code-display').textContent = msg.roomCode;
 });
 
+net.on(MSG.KICKED, () => {
+  kicked = true;
+  document.exitPointerLock?.();
+  hud.classList.add('hidden');
+  lobbyScreen.classList.add('hidden');
+  endScreen.classList.add('hidden');
+  document.getElementById('kicked-screen').classList.remove('hidden');
+});
+
 net.on('_disconnected', () => {
+  if (kicked) return;
   if (currentPhase !== 'playing' || !lastRoomCode || reconnecting) return;
   reconnecting = true;
   pushFeed('Verbindung kurz unterbrochen – versuche Wiedereinstieg…', 'warn');
   setTimeout(async () => {
     try {
       await net.connect();
-      net.send(MSG.JOIN_ROOM, { name: lastJoinName, roomCode: lastRoomCode });
+      net.send(MSG.JOIN_ROOM, { name: lastJoinName, roomCode: lastRoomCode, clientId });
     } catch {
       reconnecting = false;
     }
@@ -250,6 +288,12 @@ net.on(MSG.ROOM_STATE, (msg) => {
   document.getElementById('waiting-host-msg').classList.toggle('hidden', isHost);
   selPreset.value = msg.presetId || 'standard';
 
+  roomLocked = Boolean(msg.locked);
+  document.getElementById('lock-badge').classList.toggle('hidden', !roomLocked);
+  const lockBtn = document.getElementById('btn-lock');
+  lockBtn.classList.toggle('hidden', !isHost);
+  lockBtn.textContent = roomLocked ? 'Raum wieder öffnen' : 'Raum abschließen';
+
   const ul = document.getElementById('lobby-players');
   ul.innerHTML = '';
   for (const pl of msg.players) {
@@ -258,6 +302,17 @@ net.on(MSG.ROOM_STATE, (msg) => {
     if (col) li.style.borderLeftColor = col.hex;
     const hatName = PLAYER_HATS.find((h) => h.id === pl.hat)?.name || '';
     li.innerHTML = `<span>${pl.name} ${pl.isHost ? '★' : ''}</span><span class="muted">${pl.role} · ${hatName}</span>`;
+    if (isHost && pl.id !== myId && msg.phase === 'lobby') {
+      const kick = document.createElement('button');
+      kick.className = 'btn-kick';
+      kick.textContent = 'Entfernen';
+      kick.addEventListener('click', () => {
+        if (confirm(`${pl.name} aus dem Raum entfernen? Die Person kommt mit diesem Raum-Code nicht wieder rein.`)) {
+          net.send(MSG.KICK_PLAYER, { targetId: pl.id });
+        }
+      });
+      li.appendChild(kick);
+    }
     ul.appendChild(li);
   }
 

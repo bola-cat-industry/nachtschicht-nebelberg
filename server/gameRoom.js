@@ -64,11 +64,19 @@ function sanitizeName(name) {
     .slice(0, 18);
 }
 
+// Random id a browser keeps in localStorage. Used to recognise someone who was
+// removed by the host or who may rejoin a locked room.
+const CLIENT_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
+
 export class GameRoom {
   constructor(code, onEmpty) {
     this.code = code;
     this.onEmpty = onEmpty;
     this.hostId = null;
+    // When locked, only browsers that already were in this room can (re)join.
+    this.locked = false;
+    this.memberClients = new Set();
+    this.bannedClients = new Set();
     this.phase = 'lobby';
     this.presetId = 'standard';
     this.players = new Map();
@@ -178,7 +186,15 @@ export class GameRoom {
     return { itemId, battery, charges };
   }
 
-  addPlayer(ws, id, name) {
+  addPlayer(ws, id, name, rawClientId) {
+    const clientId = typeof rawClientId === 'string' && CLIENT_ID_RE.test(rawClientId) ? rawClientId : '';
+    if (clientId && this.bannedClients.has(clientId)) {
+      return { error: 'Du wurdest vom Host aus diesem Raum entfernt.' };
+    }
+    if (this.locked && !(clientId && this.memberClients.has(clientId))) {
+      return { error: 'Dieser Raum ist abgeschlossen. Frag die Person, die ihn erstellt hat.' };
+    }
+
     if (this.emptyTimer) {
       clearTimeout(this.emptyTimer);
       this.emptyTimer = null;
@@ -201,6 +217,8 @@ export class GameRoom {
         this.players.delete(oldId);
         reclaim.id = id;
         reclaim.disconnected = false;
+        reclaim.clientId = clientId;
+        if (clientId) this.memberClients.add(clientId);
         reclaim.input = { f: 0, r: 0, sprint: false, crouch: false, yaw: reclaim.yaw, pitch: reclaim.pitch };
         this.players.set(id, reclaim);
         this.sockets.set(id, ws);
@@ -324,6 +342,8 @@ export class GameRoom {
       input: { f: 0, r: 0, sprint: false, crouch: false, yaw: Math.PI, pitch: 0 },
     };
 
+    player.clientId = clientId;
+    if (clientId) this.memberClients.add(clientId);
     if (!this.hostId) this.hostId = id;
     this.players.set(id, player);
     this.sockets.set(id, ws);
@@ -353,7 +373,7 @@ export class GameRoom {
 
   removePlayer(id) {
     const p = this.players.get(id);
-    if (!p) return;
+    if (!p || p.disconnected) return;
 
     if (p.carryingHeavyId) {
       const prop = this.quests.props.find((pr) => pr.id === p.carryingHeavyId);
@@ -409,6 +429,20 @@ export class GameRoom {
     this.broadcastFeed(`${p.name} hat das Gebäude verlassen.`, 'warn');
   }
 
+  // Host only. The person is removed and their browser cannot come back with this room code.
+  kickPlayer(targetId) {
+    const target = this.players.get(targetId);
+    if (!target || target.disconnected) return;
+    if (target.clientId) {
+      this.bannedClients.add(target.clientId);
+      this.memberClients.delete(target.clientId);
+    }
+    const ws = this.sockets.get(targetId);
+    this.sendTo(targetId, MSG.KICKED, {});
+    this.removePlayer(targetId);
+    if (ws) ws.close();
+  }
+
   broadcastRoomState() {
     const list = [...this.players.values()]
       .filter((p) => !p.disconnected)
@@ -425,6 +459,7 @@ export class GameRoom {
       phase: this.phase,
       presetId: this.presetId,
       hostId: this.hostId,
+      locked: this.locked,
       players: list,
     });
   }
@@ -443,6 +478,24 @@ export class GameRoom {
           this.presetId = msg.presetId;
         }
         this.broadcastRoomState();
+        break;
+      }
+
+      case MSG.LOCK_ROOM: {
+        if (playerId !== this.hostId) return;
+        this.locked = msg.locked === true;
+        this.broadcastRoomState();
+        this.broadcastFeed(
+          this.locked ? 'Der Raum ist abgeschlossen. Niemand Neues kommt rein.' : 'Der Raum ist wieder offen.',
+          'important'
+        );
+        break;
+      }
+
+      case MSG.KICK_PLAYER: {
+        if (playerId !== this.hostId) return;
+        if (typeof msg.targetId !== 'string' || msg.targetId === playerId) return;
+        this.kickPlayer(msg.targetId);
         break;
       }
 

@@ -139,7 +139,7 @@ wss.on('connection', (ws) => {
       }
 
       const room = rooms.get(code);
-      const result = room.addPlayer(ws, playerId, msg.name);
+      const result = room.addPlayer(ws, playerId, msg.name, msg.clientId);
       if (result.error) {
         ws.send(JSON.stringify({ type: MSG.ERROR, message: result.error }));
         return;
