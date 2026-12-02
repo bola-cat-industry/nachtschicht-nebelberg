@@ -22,6 +22,10 @@ import {
 import { MSG } from '../shared/protocol.js';
 import { hasFate } from './fates.js';
 
+const SPAWN_ROOMS = ROOMS.filter(
+  (r) => !r.id.startsWith('stair_') && !['lobby', 'security', 'eg_north_hall', 'pharmacy', 'secret_study', 'secret_passage', 'secret_crypt'].includes(r.id)
+).map((r) => r.id);
+
 const PATROL_ROOMS = ROOMS.filter(
   (r) => !['lobby', 'secret_study', 'secret_passage', 'secret_crypt'].includes(r.id)
 ).map((r) => r.id);
@@ -83,9 +87,10 @@ export class EntityManager {
   }
 
   syncForAct(act) {
-    const ensure = (type, spawnRoom) => {
+    // Monsters start in a random room each match, never right next to the lobby.
+    const ensure = (type) => {
       if (this.entities.some((e) => e.type === type)) return;
-      this.entities.push(this.createEntity(`ent_${type}`, type, spawnRoom));
+      this.entities.push(this.createEntity(`ent_${type}`, type, pick(SPAWN_ROOMS)));
     };
 
     if (act >= 1) {

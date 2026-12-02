@@ -39,6 +39,7 @@ import { QuestDirector, SECRET_TICS } from './quests.js';
 import { EntityManager } from './entities.js';
 import { DILEMMAS, resolveDilemma } from './dilemmas.js';
 import { clearFates, fatesForClient, hasFate, updateFates } from './fates.js';
+import { FURNACES, setupMatchVariety } from './variety.js';
 import {
   createSpellState,
   getSpell,
@@ -134,6 +135,10 @@ export class GameRoom {
     // Weapons thrown by monsters.
     this.projectiles = [];
     this.projectileSeq = 1;
+    // Per match: active furnace, barricaded doors, traps (see variety.js).
+    this.activeFurnace = 'term_garden_furnace';
+    this.barricadedDoors = [];
+    this.traps = [];
     // World state: slow-changing parts are only sent when they change, when
     // someone joins, and every FULL_STATE_EVERY ticks as a safety net.
     this.slowStateCache = new Map();
@@ -809,14 +814,8 @@ export class GameRoom {
     this.spawnDroppedItem('pistol', -0.6, 0.9, 1.8);
     this.spawnDroppedItem('spellbook_chaos', 2.1, 0.9, 1.8);
 
-    const studyPos = getRoomCenter('secret_study');
-    this.spawnDroppedItem('crypt_key', studyPos.x, studyPos.y + 0.35, studyPos.z);
-    const morguePos = getRoomCenter('morgue');
-    this.spawnDroppedItem('crypt_key', morguePos.x - 2.0, morguePos.y + 0.35, morguePos.z + 2.0);
-    const kitPos = getRoomCenter('kitchen');
-    this.spawnDroppedItem('lighter_fuel', kitPos.x, kitPos.y + 0.35, kitPos.z);
-    const boilPos = getRoomCenter('boiler');
-    this.spawnDroppedItem('lighter_fuel', boilPos.x + 2.0, boilPos.y + 0.35, boilPos.z);
+    // Furnace, keys, fuel, barricades and traps differ every match.
+    setupMatchVariety(this);
 
     this.entities = new EntityManager(this);
     this.entities.bigGroup = this.players.size >= BIG_GROUP;
@@ -1089,7 +1088,8 @@ export class GameRoom {
     for (const dState of Object.values(this.doorsState)) {
       if (dState.lockdownUntil && nowMs >= dState.lockdownUntil) {
         dState.lockdownUntil = 0;
-        dState.locked = false;
+        // A barricade stays shut even after an emergency lockdown ends.
+        if (!(dState.barricade > 0)) dState.locked = false;
       }
     }
 
@@ -1226,6 +1226,7 @@ export class GameRoom {
     }
 
     this.updateProjectiles(dt);
+    this.updateTraps(dt);
 
     this.entities.update(
       dt,
@@ -1393,6 +1394,10 @@ export class GameRoom {
     if (p.slowTimer > 0) speed *= 0.52;
     if (p.speedBoostTimer > 0) speed *= 1.65;
     if (p.isRat && p.alive) speed *= 1.2;
+    if (p.trappedTimer > 0) {
+      p.trappedTimer = Math.max(0, p.trappedTimer - dt);
+      speed = 0;
+    }
 
     if (moving) {
       const sin = Math.sin(p.yaw);
@@ -1417,6 +1422,8 @@ export class GameRoom {
         this.entities.emitNoise(p.x, p.y, p.z, 11, 0.9, p.id);
       }
     }
+
+    this.checkTraps(p);
 
     // Squeaky shoes (fate): every few steps a squeak that everyone nearby hears.
     if (p.alive && moving && hasFate(this, p, 'squeaky')) {
@@ -1814,6 +1821,96 @@ export class GameRoom {
     }
 
     if (p.hp <= 0) this.handlePlayerDeath(p);
+  }
+
+  // ---------------------------------------------------------- barricades
+  hitBarricade(p, d, st) {
+    if (!p.alive || p.isRat) return;
+    const tool = p.slots[p.activeSlot]?.itemId;
+    const hits = tool === 'axe' ? 2 : 1;
+    st.barricade = Math.max(0, st.barricade - hits);
+    const dx = d.axis === 'x' ? d.pos : d.center;
+    const dz = d.axis === 'z' ? d.pos : d.center;
+    this.broadcastSound('crate_smash', dx, p.y, dz, 18);
+    this.entities.emitNoise(dx, p.y, dz, 18, 1.2, p.id);
+    if (st.barricade > 0) {
+      this.sendTo(p.id, MSG.EVENT_FEED, {
+        text: `Verbarrikadiert! Noch ${st.barricade} Schläge (E)${tool === 'axe' ? '' : ', mit der Axt geht es schneller'}.`,
+        level: 'info',
+      });
+      return;
+    }
+    st.barricade = 0;
+    st.locked = false;
+    st.open = true;
+    this.broadcastFeed(`${p.name} hat eine Barrikade zerlegt!`, 'info');
+  }
+
+  // ---------------------------------------------------------------- traps
+  checkTraps(p) {
+    // Ghosts float, rats are too light, and someone already caught stays put.
+    if (!p.alive || p.isRat || p.trappedTimer > 0 || p.hidingSpotId) return;
+    for (const t of this.traps) {
+      if (!t.armed || Math.abs(t.y - p.y) > 1.2) continue;
+      const d = Math.hypot(t.x - p.x, t.z - p.z);
+      if (t.kind === 'bear' && d < 0.55) {
+        t.armed = false;
+        p.trappedTimer = 3;
+        this.broadcastSound('bear_trap', t.x, t.y, t.z, 22);
+        this.entities.emitNoise(t.x, t.y, t.z, 22, 1.5, p.id);
+        this.sendTo(p.id, MSG.EVENT_FEED, { text: 'BÄRENFALLE! Du steckst 3 Sekunden fest.', level: 'danger' });
+        this.harmPlayer(p, 15);
+        return;
+      }
+      if (t.kind === 'trapdoor' && d < 0.7) {
+        t.armed = false;
+        t.reArm = 25;
+        if (p.carryingHeavyId) {
+          const prop = this.quests.props.find((pr) => pr.id === p.carryingHeavyId);
+          if (prop?.carriers) prop.carriers = prop.carriers.filter((c) => c !== p.id);
+          p.carryingHeavyId = null;
+        }
+        this.broadcastSound('trapdoor', t.x, t.y, t.z, 18);
+        p.y = t.belowY;
+        this.broadcastSound('crash', p.x, p.y, p.z, 14);
+        this.broadcastFeed(`${p.name} ist durch eine Falltür gestürzt und liegt jetzt in: ${t.belowRoom}!`, 'warn');
+        this.harmPlayer(p, 10);
+        return;
+      }
+    }
+  }
+
+  updateTraps(dt) {
+    for (const t of this.traps) {
+      if (t.kind === 'trapdoor' && !t.armed && t.reArm > 0) {
+        t.reArm -= dt;
+        if (t.reArm <= 0) t.armed = true;
+      }
+      // Monsters step into bear traps too, which stuns them.
+      if (t.kind === 'bear' && t.armed) {
+        const e = this.entities.entities.find(
+          (en) => en.hp > 0 && en.type !== 'jester' && Math.abs(en.y - t.y) < 1.2 && Math.hypot(en.x - t.x, en.z - t.z) < 0.7
+        );
+        if (e) {
+          t.armed = false;
+          e.stunTimer = Math.max(e.stunTimer || 0, 4.5);
+          e.state = 'stunned';
+          this.broadcastSound('bear_trap', t.x, t.y, t.z, 22);
+          this.broadcastFeed(`${e.title} ist in eine Bärenfalle getappt!`, 'good');
+        }
+      }
+    }
+  }
+
+  disarmTrap(p, trapId) {
+    const t = this.traps.find((x) => x.id === trapId);
+    if (!t || !t.armed || t.kind !== 'bear' || !p.alive || p.isRat) return;
+    if (Math.hypot(t.x - p.x, t.z - p.z) > 1.8 || Math.abs(t.y - p.y) > 1.2) return;
+    this.traps = this.traps.filter((x) => x !== t);
+    p.coins += 10;
+    p.stats.coinsEarned += 10;
+    this.broadcastSound('reload_click', t.x, t.y, t.z, 8);
+    this.sendTo(p.id, MSG.EVENT_FEED, { text: 'Bärenfalle entschärft. +10 Trinkgeld.', level: 'good' });
   }
 
   updateProjectiles(dt) {
@@ -2271,6 +2368,11 @@ export class GameRoom {
       return;
     }
 
+    if (targetKind === 'trap') {
+      this.disarmTrap(p, targetId);
+      return;
+    }
+
     if (targetKind === 'wall_spell') {
       this.readWallSpell(p, targetId);
       return;
@@ -2314,6 +2416,11 @@ export class GameRoom {
     if (targetKind === 'door') {
       const d = DOORWAYS.find((dw) => dw.id === targetId);
       if (!d || !this.doorsState[d.id]) return;
+      const st0 = this.doorsState[d.id];
+      if (st0.barricade > 0) {
+        this.hitBarricade(p, d, st0);
+        return;
+      }
       if (this.doorsState[d.id].locked) {
         // Multi-path unlock: Crypt Key unlocks Crypt doors, or Axe smashes breachable wall!
         const hasCryptKey = p.slots.some((s) => s && s.itemId === 'crypt_key');
@@ -2491,19 +2598,26 @@ export class GameRoom {
 
       case 'crematorium': {
         this.sendTo(p.id, MSG.EVENT_FEED, {
-          text: 'Das Krematorium ist seit 1924 erloschen. Auf einem verkohlten Zettel steht: „Der Gärtner verbrennt alles im Ofen hinter dem Gewächshaus.“',
+          text: `Das Krematorium ist seit 1924 erloschen. Auf einem verkohlten Zettel steht: ${FURNACES[this.activeFurnace].hint}`,
           level: 'info',
         });
         break;
       }
       case 'boiler_furnace': {
         this.sendTo(p.id, MSG.EVENT_FEED, {
-          text: 'Viel zu klein für eine ganze Leiche. Der große Ofen steht im Gärtnerhaus, ganz im Westen des Erdgeschosses.',
+          text: 'Viel zu klein für eine ganze Leiche. In der Krypta soll ein Zettel verraten, welcher Ofen im Haus noch brennt.',
           level: 'info',
         });
         break;
       }
       case 'garden_furnace': {
+        if (term.id !== this.activeFurnace) {
+          this.sendTo(p.id, MSG.EVENT_FEED, {
+            text: 'Dieser Ofen ist eingerostet und eiskalt. Irgendwo im Haus muss noch einer brennen.',
+            level: 'info',
+          });
+          break;
+        }
         this.burnFounderCorpse(p, term.kind);
         break;
       }
@@ -3268,6 +3382,7 @@ export class GameRoom {
       invertSec: Math.ceil(p.invertTimer || 0),
       screamSec: Math.ceil(p.screamTimer || 0),
       slowSec: Math.ceil(p.slowTimer || 0),
+      trappedSec: Math.ceil(p.trappedTimer || 0),
       isRat: Boolean(p.isRat),
       size: Number((p.sizeScale || 1).toFixed(2)),
     }));
@@ -3332,6 +3447,8 @@ export class GameRoom {
       wallSpells: this.wallSpells.map(({ id, codename, pos, rotY }) => ({ id, codename, pos, rotY })),
       saltPatches: this.saltPatches,
       quests: questsState,
+      traps: this.traps.map(({ id, kind, x, y, z, armed }) => ({ id, kind, x, y, z, armed })),
+      activeFurnace: this.activeFurnace,
     };
     this.stateTick++;
     const full = this.forceFullState || this.stateTick % FULL_STATE_EVERY === 0;
