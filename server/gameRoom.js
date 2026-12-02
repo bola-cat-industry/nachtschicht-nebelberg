@@ -55,6 +55,15 @@ function rayHitsSphere(ox, oy, oz, dx, dy, dz, sx, sy, sz, radius, maxRange) {
   return null;
 }
 
+// Player names end up in other players' UI, so only allow plain text.
+function sanitizeName(name) {
+  if (typeof name !== 'string') return '';
+  return name
+    .replace(/[<>&"'`\\\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 18);
+}
+
 export class GameRoom {
   constructor(code, onEmpty) {
     this.code = code;
@@ -175,7 +184,7 @@ export class GameRoom {
       this.emptyTimer = null;
     }
 
-    const cleanName = (name || '').trim().slice(0, 18);
+    const cleanName = sanitizeName(name);
     const connectedPlayers = [...this.players.values()].filter((pl) => !pl.disconnected);
     const disconnectedList = [...this.players.values()].filter((pl) => pl.disconnected);
 
@@ -427,7 +436,7 @@ export class GameRoom {
     switch (msg.type) {
       case MSG.UPDATE_PROFILE: {
         if (this.phase !== 'lobby') return;
-        if (typeof msg.name === 'string' && msg.name.trim()) p.name = msg.name.trim().slice(0, 18);
+        if (sanitizeName(msg.name)) p.name = sanitizeName(msg.name);
         if (PLAYER_COLORS.some((c) => c.id === msg.color)) p.color = msg.color;
         if (PLAYER_HATS.some((h) => h.id === msg.hat)) p.hat = msg.hat;
         if (msg.presetId && MATCH_PRESETS[msg.presetId] && playerId === this.hostId) {
@@ -552,11 +561,16 @@ export class GameRoom {
       }
 
       case MSG.VOICE_CLIP: {
-        if (typeof msg.data === 'string' && msg.data.length > 64 && msg.data.length < 180000) {
+        if (
+          typeof msg.data === 'string' &&
+          msg.data.length > 64 &&
+          msg.data.length < 180000 &&
+          /^[A-Za-z0-9+/]+={0,2}$/.test(msg.data)
+        ) {
           const entry = {
             fromId: p.id,
             fromName: p.name,
-            mime: msg.mime || 'audio/webm',
+            mime: typeof msg.mime === 'string' && /^audio\/[a-z0-9.+-]+(;\s*codecs=[a-z0-9.,-]+)?$/i.test(msg.mime) ? msg.mime : 'audio/webm',
             data: msg.data,
           };
           this.voiceClips.push(entry);
@@ -1940,7 +1954,7 @@ export class GameRoom {
 
   handlePolaroidUpload(p, msg) {
     if (!p.alive || typeof msg.dataUrl !== 'string') return;
-    if (!msg.dataUrl.startsWith('data:image/jpeg;base64,') || msg.dataUrl.length > 90000) return;
+    if (msg.dataUrl.length > 90000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(msg.dataUrl)) return;
 
     p.stats.photosTaken += 1;
     const rm = getRoomAt(p.x, p.y, p.z);
