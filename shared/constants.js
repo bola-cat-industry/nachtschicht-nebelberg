@@ -347,7 +347,7 @@ export const ITEMS = {
     name: 'Zauberbuch des Chaos',
     price: 40,
     isSpellbook: true,
-    description: '3 zufällige Zaubersprüche: mal extrem stark, mal komplett verrückt!',
+    description: '3 Seiten mit rätselhaften Namen. Was sie bewirken, verrät erst das Vorlesen.',
   },
   spellbook_cursed: {
     id: 'spellbook_cursed',
@@ -355,7 +355,7 @@ export const ITEMS = {
     price: 0,
     isSpellbook: true,
     cursed: true,
-    description: '3 wilde, unberechenbare Flüche & Beschwörungen aus der Krypta.',
+    description: '3 verbotene Seiten aus der Krypta. Meistens bereut man es.',
   },
   lighter_fuel: {
     id: 'lighter_fuel',

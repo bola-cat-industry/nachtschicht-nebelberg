@@ -565,6 +565,8 @@ export class EntityManager {
         if (!p.spottedWhileHiding && !loudInLocker) continue;
       }
       const d = Math.hypot(p.x - e.x, (p.y - e.y) * 1.6, p.z - e.z);
+      // Rats are small and quick: monsters only notice them up close.
+      if (p.isRat && d > maxRange * 0.4) continue;
       if (d < bestDist) {
         bestDist = d;
         best = p;
