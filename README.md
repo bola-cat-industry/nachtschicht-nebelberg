@@ -16,7 +16,7 @@
   <img src="docs/screenshots/einladung.png" alt="Einladungsansicht: Name ist vorausgefüllt, ein Klick auf Beitreten" width="355">
   <img src="docs/screenshots/schicht-tafel.png" alt="Schicht-Tafel mit Haupt- und Nebenaufträgen im Spiel" width="355">
 </p>
-<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.2.0.</sub>
+<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.3.0.</sub>
 
 ## Inhalt
 
@@ -24,6 +24,7 @@
 - [Herunterladen und starten](#herunterladen-und-starten)
 - [Mit Freunden online spielen](#mit-freunden-online-spielen)
 - [Steuerung](#steuerung)
+- [Zauber](#zauber)
 - [Wer darf mitspielen?](#wer-darf-mitspielen)
 - [Sicherheit und Datenschutz](#sicherheit-und-datenschutz)
 - [Entwicklung](#entwicklung)
@@ -102,6 +103,15 @@ Anderen Port nutzen: `PORT=3001 npm run online`. Weitere Wege (Tailscale, festes
 | T | Textchat (falls jemand kein Mikrofon hat) |
 | ESC | Pause und Einstellungen (Grafik, Lautstärke, Mikrofon) |
 
+## Zauber
+
+Zauberbücher liegen im Haus, fallen von Monstern oder stehen im Automaten. Jede Seite trägt nur einen **Decknamen**. Was er bewirkt, merkt man erst beim Vorlesen, und **jede Runde werden die Namen neu ausgelost**. Innerhalb einer Runde bedeutet ein Name aber immer dasselbe, also lohnt es sich, gemeinsam mitzuschreiben.
+
+- **30 Buchzauber**, von Heilung und Goldregen über Riesenwuchs, Platztausch und Spiegelwelt bis zum versehentlich beschworenen Dämon. Viele Effekte würfeln zusätzlich ihre Stärke, Dauer oder ihr Opfer aus.
+- **9 Wandinschriften**, deutlich stärker und deutlich seltener: In den meisten Runden taucht keine oder eine auf, manchmal erscheint mitten im Spiel eine neue. Sie können euch retten oder alles ruinieren.
+- **Mondphase:** Jede Runde steht ein anderer Mond über dem Haus. Er verschiebt, ob Zauber eher helfen, eher albern sind oder eher schaden, und wie viele Inschriften es gibt.
+- **Flüche** treffen manchmal andere. Manche lassen sich nur auf eine ganz bestimmte Weise brechen, und nicht jeder erfährt, wie.
+
 ## Wer darf mitspielen?
 
 Die Person, die `npm run online` startet, hat die Kontrolle:
@@ -143,10 +153,10 @@ npm run dev:client   # Vite mit Hot Reload auf :5173 (leitet /ws an :3000 weiter
 ```
 
 ```bash
-npm test   # startet den echten Server und prüft Zugang, Abschließen und Entfernen
+npm test   # Zugang, Abschließen, Entfernen und alle Zauber
 ```
 
-Die CI baut das Spiel bei jedem Push mit Node 22 und 24, prüft, ob der Server startet und die Seite ausliefert, und führt `npm test` aus (13 Tests: Zugangsschlüssel, Namen, Raum abschließen, Entfernen, kaputte Nachrichten). Tests für die eigentliche Spiellogik (Gegner, Aufträge) gibt es noch nicht.
+Die CI baut das Spiel bei jedem Push mit Node 22 und 24, prüft, ob der Server startet und die Seite ausliefert, und führt `npm test` aus: Integrationstests gegen den echten Server (Zugangsschlüssel, Namen, Raum abschließen, Entfernen, kaputte Nachrichten) und Tests für das Zaubersystem (jeder Zauber einzeln, mit und ohne Mitspieler, Flüche und Wandinschriften). Für Gegner und Aufträge gibt es noch keine eigenen Tests.
 
 ## Versionen
 
@@ -159,6 +169,7 @@ Die CI baut das Spiel bei jedem Push mit Node 22 und 24, prüft, ob der Server s
 ├── index.html          # Einstiegsseite mit allen UI-Overlays
 ├── client/             # Browser: 3D-Welt (Three.js), Steuerung, Audio, Voice-Chat, Oberfläche
 ├── server/             # Node: Räume, Gegner-KI, Aufträge, Events (Start: server/index.js)
+│   └── spells.js       # Zauber, Decknamen, Mondphasen, Wandinschriften
 ├── shared/             # Karte, Gegenstände und Netzwerk-Protokoll für beide Seiten
 ├── scripts/online.js   # npm run online: Build, Server mit Schlüssel, HTTPS-Tunnel, Einladungslink
 ├── tests/              # npm test: Integrationstests gegen den echten Server
