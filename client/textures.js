@@ -110,6 +110,7 @@ export function createTexturePack() {
   cache.wall_basement = buildWall('#3a3e42', '#26292c', 'basement');
   cache.wall_utility = buildWall('#474c4f', '#2e3336', 'utility');
   cache.wall_attic = buildWall('#4a3423', '#302014', 'wood');
+  cache.wall_garden = buildWall('#2f4a35', '#1f3324', 'sanatorium');
 
   // 2. Floor textures
   const buildFloor = (surface) => {
@@ -276,9 +277,9 @@ export function makeFloorMapTexture() {
     '  WESTEN: Sicherheit (CCTV) | Speisesaal | Küche | Kühlhaus',
     '  OSTEN: Apotheke | Sanatorium | Station A & B | OP-Saal',
     '',
+    '  GANZ WESTEN: Wintergarten | Gewächshaus | Friedhof | Gärtnerhaus',
     'KELLER (UG - über West/Ost-Treppe):',
     '  Heizungskeller | Wäscherei | Stromzentrale | Leichenkühlraum',
-    '',
     'OBERGESCHOSS & DACHBODEN (OG - über West/Ost-Treppe):',
     '  Zimmer 101-102 | Suite 13 | Ballsaal | Bibliothek | Glockenturm',
     '',

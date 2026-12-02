@@ -10,7 +10,15 @@ import {
   getFloorFromY,
   getFloorY,
 } from '../shared/mapData.js';
-import { ENTITY_META } from '../shared/constants.js';
+import {
+  ENTITY_META,
+  ENEMY_DMG_MUL,
+  ENEMY_HP_MUL,
+  ENEMY_SPEED_MUL,
+  ENEMY_WEAPONS,
+  JESTER_MAX_TEMPO,
+  JESTER_MIN_TEMPO,
+} from '../shared/constants.js';
 import { MSG } from '../shared/protocol.js';
 import { hasFate } from './fates.js';
 
@@ -43,8 +51,8 @@ export class EntityManager {
       code: meta.code,
       title: meta.title,
       boss: meta.boss,
-      hp: meta.hp,
-      maxHp: meta.hp,
+      hp: Math.round(meta.hp * ENEMY_HP_MUL),
+      maxHp: Math.round(meta.hp * ENEMY_HP_MUL),
       x: pos.x,
       y: pos.y,
       z: pos.z,
@@ -65,6 +73,12 @@ export class EntityManager {
       lastAttackerId: null,
       oilSlowTimer: 0,
       isRunner: type === 'kreischer',
+      throwCooldown: 3 + Math.random() * 4,
+      windupTimer: 0,
+      // Springteufel
+      tempo: JESTER_MIN_TEMPO,
+      popped: false,
+      popTimer: 0,
     };
   }
 
@@ -88,6 +102,18 @@ export class EntityManager {
     }
     if (act >= 4) {
       ensure('direktor', 'ballroom');
+    }
+
+    // The Springteufel is rare: a first chance from act 2, a second from act 4.
+    for (const [fromAct, flag, base] of [[2, 'jesterRoll2', 0.35], [4, 'jesterRoll4', 0.25]]) {
+      if (act >= fromAct && !this[flag]) {
+        this[flag] = true;
+        const moon = this.room.spellState?.moon?.id;
+        const chance = base + (moon === 'blood' ? 0.2 : 0) + (this.bigGroup ? 0.1 : 0);
+        if (!this.entities.some((e) => e.type === 'jester') && Math.random() < chance) {
+          this.entities.push(this.createEntity('ent_jester', 'jester', pick(['attic_play', 'ballroom', 'greenhouse', 'laundry', 'cemetery'])));
+        }
+      }
     }
 
     // Big groups (7+ players) get company: an extra Kreischer from the start
@@ -130,6 +156,58 @@ export class EntityManager {
     return hit;
   }
 
+  // Springteufel: crawls as a box while its tune speeds up, then pops out and hunts.
+  updateJester(e, livingPlayers, doorsState, dt) {
+    e._target = this.findDetectablePlayer(e, livingPlayers, e.popped ? 34 : 26, doorsState);
+    if (e.popped) {
+      e.popTimer -= dt;
+      e.state = 'hunt';
+      if (e.popTimer <= 0) {
+        e.popped = false;
+        e.tempo = JESTER_MIN_TEMPO;
+        this.room.broadcastSound('jester_close', e.x, e.y, e.z, 30);
+      }
+      return e._target ? 6.0 : 4.2;
+    }
+    e.state = e._target ? 'hunt' : 'patrol';
+    const near = e._target && Math.hypot(e._target.x - e.x, e._target.z - e.z) < 9;
+    e.tempo += dt * (near ? 0.05 : 0.022);
+    if (e.tempo >= JESTER_MAX_TEMPO) {
+      e.tempo = JESTER_MAX_TEMPO;
+      e.popped = true;
+      e.popTimer = 16;
+      e.attackCooldown = 0.6;
+      this.room.broadcastSound('jester_pop', e.x, e.y, e.z, 48);
+      this.emitNoise(e.x, e.y, e.z, 30, 1.8, null);
+      this.room.broadcastFeed('POP! DER SPRINGTEUFEL IST AUS SEINER KISTE!', 'danger');
+    }
+    return e._target ? 1.9 : 1.3;
+  }
+
+  throwWeapon(e, weapon, livingPlayers) {
+    if (!weapon || e.hp <= 0) return;
+    const t = livingPlayers.find((p) => p.id === e.throwTargetId);
+    if (!t) return;
+    const dx = t.x - e.x;
+    const dz = t.z - e.z;
+    const len = Math.hypot(dx, dz) || 1;
+    e.yaw = Math.atan2(-dx, -dz);
+    this.room.projectiles.push({
+      id: `proj_${this.room.projectileSeq++}`,
+      kind: weapon.kind,
+      label: weapon.label,
+      ownerType: e.type,
+      x: e.x + (dx / len) * 0.6,
+      y: e.y + 1.35,
+      z: e.z + (dz / len) * 0.6,
+      vx: (dx / len) * weapon.speed,
+      vz: (dz / len) * weapon.speed,
+      ttl: weapon.range / weapon.speed + 0.4,
+      dmg: Math.round(weapon.dmg * ENEMY_DMG_MUL),
+    });
+    this.room.broadcastSound('throw', e.x, e.y, e.z, 18);
+  }
+
   revealDoppelganger(e) {
     if (!e.disguise || e.disguise.revealed) return;
     e.disguise.revealed = true;
@@ -149,7 +227,12 @@ export class EntityManager {
   damageEntity(e, baseDmg, isHeadshot, attacker, opts = {}) {
     if (!e || e.hp <= 0) return { killed: false, dmg: 0 };
     const meta = ENTITY_META[e.type] || { hp: 140 };
-    const mult = isHeadshot ? opts.headshotMult || 1.8 : 1.0;
+    let mult = isHeadshot ? opts.headshotMult || 1.8 : 1.0;
+    // The closed jester box is armoured, and hitting it makes the crank spin faster.
+    if (e.type === 'jester' && !e.popped) {
+      mult = 0.3;
+      e.tempo = Math.min(JESTER_MAX_TEMPO, e.tempo + 0.12);
+    }
     const dmg = Math.round(baseDmg * mult);
     e.hp = Math.max(0, e.hp - dmg);
     e.lastAttackerId = attacker?.id || null;
@@ -190,7 +273,10 @@ export class EntityManager {
 
     if (e.hp <= 0) {
       e.state = 'dead';
-      e.respawnTimer = e.isRunner ? 9999 : e.boss ? 38 : 24;
+      e.respawnTimer = e.isRunner ? 9999 : e.type === 'jester' ? 150 : e.boss ? 38 : 24;
+      e.popped = false;
+      e.tempo = JESTER_MIN_TEMPO;
+      e.windupTimer = 0;
       this.room.broadcastSound('crate_smash', e.x, e.y, e.z, 16);
       if (attacker) {
         const reward = e.boss ? 45 : 20;
@@ -449,6 +535,40 @@ export class EntityManager {
         targetPlayer = this.findDetectablePlayer(e, livingPlayers, 28, doorsState);
         e.state = targetPlayer ? 'hunt' : 'patrol';
         moveSpeed = this.room.quests.unlockedFlags.finalSyncActive ? 4.5 : 3.8;
+      } else if (e.type === 'jester') {
+        moveSpeed = this.updateJester(e, livingPlayers, doorsState, dt);
+        targetPlayer = e._target;
+      }
+
+      moveSpeed *= ENEMY_SPEED_MUL;
+
+      // Thrown weapons: stop, wind up for half a second, then throw.
+      const weapon = ENEMY_WEAPONS[e.type];
+      if (e.windupTimer > 0) {
+        e.windupTimer -= dt;
+        moveSpeed = 0;
+        if (e.windupTimer <= 0) this.throwWeapon(e, weapon, livingPlayers);
+      } else if (weapon && targetPlayer && !(e.disguise && !e.disguise.revealed)) {
+        e.throwCooldown -= dt;
+        if (e.throwCooldown <= 0) {
+          const d = Math.hypot(targetPlayer.x - e.x, targetPlayer.z - e.z);
+          const tRoom = getRoomAt(targetPlayer.x, targetPlayer.y, targetPlayer.z);
+          const safeLobby = tRoom?.id === 'lobby' && !this.room.quests.unlockedFlags.finalSyncActive;
+          if (
+            d >= 4 &&
+            d <= weapon.range &&
+            Math.abs(targetPlayer.y - e.y) < 1.5 &&
+            !targetPlayer.hidingSpotId &&
+            !safeLobby &&
+            hasLineOfSight(e, targetPlayer, doorsState)
+          ) {
+            e.windupTimer = 0.5;
+            e.throwTargetId = targetPlayer.id;
+            e.throwCooldown = weapon.cooldown[0] + Math.random() * (weapon.cooldown[1] - weapon.cooldown[0]);
+          } else {
+            e.throwCooldown = 0.6;
+          }
+        }
       }
 
       if (e.oilSlowTimer > 0) moveSpeed *= 0.48;
@@ -493,7 +613,7 @@ export class EntityManager {
       // Attack / Locker-Rip / Doppelgänger Devour check
       for (const p of livingPlayers) {
         const d = Math.hypot(p.x - e.x, (p.y - e.y) * 1.4, p.z - e.z);
-        if (d < 1.45 && e.attackCooldown <= 0) {
+        if (d < 1.45 && e.attackCooldown <= 0 && !(e.type === 'jester' && !e.popped)) {
           // Hidden players are safe unless spotted or loud!
           if (p.hidingSpotId && !p.spottedWhileHiding && p.voiceLevel <= 0.32) {
             continue;
@@ -520,8 +640,9 @@ export class EntityManager {
           e.attackCooldown = e.type === 'puppe' ? 4.2 : 3.0;
           e.recentHitVictimAt = Date.now();
 
-          const dmg =
-            e.type === 'puppe'
+          const dmg = Math.round(ENEMY_DMG_MUL * (e.type === 'jester'
+            ? 48
+            : e.type === 'puppe'
               ? 18
               : e.type === 'kreischer'
               ? 24
@@ -529,7 +650,7 @@ export class EntityManager {
               ? 48
               : e.type === 'schlaechter'
               ? 44
-              : 34;
+              : 34));
 
           const willKill = p.hp - dmg <= 0;
           this.room.damagePlayer(p, dmg, e);

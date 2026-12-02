@@ -421,6 +421,56 @@ export const ROOMS = [
     lightColor: 0xd9b893,
     lightIntensity: 0.85,
   },
+
+  // ======================== EG WESTFLÜGEL: GARTEN (seit 1.6.0) ========================
+  {
+    id: 'wintergarden',
+    name: 'Wintergarten',
+    sign: 'WINTERGARTEN',
+    floor: 1,
+    x1: -46, z1: -6, x2: -30, z2: 12,
+    theme: 'garden',
+    surface: 'tile',
+    reverb: 0.5,
+    lightColor: 0xa8d8a0,
+    lightIntensity: 0.9,
+  },
+  {
+    id: 'greenhouse',
+    name: 'Gewächshaus',
+    sign: 'GEWÄCHSHAUS',
+    floor: 1,
+    x1: -46, z1: -26, x2: -30, z2: -6,
+    theme: 'garden',
+    surface: 'wood',
+    reverb: 0.4,
+    lightColor: 0x86e07c,
+    lightIntensity: 0.8,
+  },
+  {
+    id: 'cemetery',
+    name: 'Friedhofsweg',
+    sign: 'FRIEDHOF',
+    floor: 1,
+    x1: -62, z1: -6, x2: -46, z2: 12,
+    theme: 'garden',
+    surface: 'wood',
+    reverb: 0.6,
+    lightColor: 0x8fa8d8,
+    lightIntensity: 0.55,
+  },
+  {
+    id: 'gardener_shed',
+    name: 'Gärtnerhaus & Verbrennungsofen',
+    sign: 'GÄRTNERHAUS',
+    floor: 1,
+    x1: -62, z1: -26, x2: -46, z2: -6,
+    theme: 'attic',
+    surface: 'wood',
+    reverb: 0.3,
+    lightColor: 0xffa24a,
+    lightIntensity: 1.0,
+  },
 ];
 
 export const ROOM_MAP = Object.fromEntries(ROOMS.map((r) => [r.id, r]));
@@ -438,6 +488,13 @@ export const DOORWAYS = [
   { id: 'd_lobby_north', a: 'lobby', b: 'eg_north_hall', axis: 'z', pos: -6, center: 0, width: 2.6, type: 'open' },
   { id: 'd_sw_dining', a: 'stair_west_eg', b: 'dining', axis: 'x', pos: -16, center: -1.5, width: 2.2, type: 'door' },
   { id: 'd_dining_kitchen', a: 'dining', b: 'kitchen', axis: 'z', pos: -6, center: -23, width: 2.0, type: 'door' },
+  // Westflügel (Garten)
+  { id: 'd_dining_winter', a: 'dining', b: 'wintergarden', axis: 'x', pos: -30, center: 3, width: 2.2, type: 'door' },
+  { id: 'd_kitchen_green', a: 'kitchen', b: 'greenhouse', axis: 'x', pos: -30, center: -12, width: 1.8, type: 'door' },
+  { id: 'd_winter_green', a: 'wintergarden', b: 'greenhouse', axis: 'z', pos: -6, center: -38, width: 2.4, type: 'open' },
+  { id: 'd_winter_cem', a: 'wintergarden', b: 'cemetery', axis: 'x', pos: -46, center: 6, width: 2.0, type: 'door' },
+  { id: 'd_cem_shed', a: 'cemetery', b: 'gardener_shed', axis: 'z', pos: -6, center: -56, width: 1.8, type: 'door' },
+  { id: 'd_green_shed', a: 'greenhouse', b: 'gardener_shed', axis: 'x', pos: -46, center: -20, width: 1.8, type: 'door' },
   { id: 'd_kitchen_freezer', a: 'kitchen', b: 'freezer', axis: 'x', pos: -16, center: -12, width: 1.8, type: 'door' },
   { id: 'd_freezer_north', a: 'freezer', b: 'eg_north_hall', axis: 'x', pos: -8, center: -12, width: 1.8, type: 'door' },
   { id: 'd_north_op', a: 'eg_north_hall', b: 'operating', axis: 'x', pos: 8, center: -12, width: 2.0, type: 'door' },
@@ -547,6 +604,7 @@ export const CCTV_CAMERAS = [
   { id: 'cam_op', name: 'CAM 04 · OP-SAAL', roomId: 'operating', pos: [9.2, 3.4, -16.8], lookAt: [18, 1.0, -9] },
   { id: 'cam_boiler', name: 'CAM 05 · HEIZUNG (UG)', roomId: 'boiler', pos: [-28.8, -4.5 + 3.4, 8.8], lookAt: [-19, -3.5, -1] },
   { id: 'cam_morgue', name: 'CAM 06 · KÜHLKAMMER (UG)', roomId: 'morgue', pos: [28.8, -4.5 + 3.4, -14.8], lookAt: [20, -3.5, 2] },
+  { id: 'cam_garden', name: 'CAM 07 · WINTERGARTEN', roomId: 'wintergarden', pos: [-44.8, 3.4, 10.8], lookAt: [-34, 1.0, -4] },
   { id: 'cam_ballroom', name: 'CAM 07 · BALLSAAL (OG)', roomId: 'ballroom', pos: [-28.8, 4.5 + 3.4, 8.8], lookAt: [-20, 5.5, -6] },
   { id: 'cam_attic', name: 'CAM 08 · DACHBODEN (OG)', roomId: 'attic_play', pos: [9.2, 4.5 + 3.4, -16.8], lookAt: [18, 5.5, -9] },
 ];
@@ -844,6 +902,7 @@ export const FURNITURE_COLLIDERS = [
   // UG (floor 0)
   { floor: 0, x1: 18.3, x2: 20.7, z1: -25.7, z2: -23.5 }, // Crematorium furnace
   { floor: 0, x1: -26.2, x2: -23.8, z1: 1.9, z2: 4.1 }, // Boiler furnace
+  { floor: 1, x1: -61.2, x2: -58.8, z1: -17.1, z2: -14.9 }, // Gardener's incinerator
 ];
 
 /**
@@ -1083,7 +1142,8 @@ export const WORLD_TERMINALS = [
   { id: 'term_piano', kind: 'piano', roomId: 'ballroom', pos: [-24.0, FLOOR_HEIGHT, -12.2], label: 'Verstimmter Flügel' },
   { id: 'term_projector', kind: 'projector', roomId: 'attic_play', pos: [15.0, FLOOR_HEIGHT, -16.8], label: 'Alter Filmprojektor' },
   { id: 'term_crematorium', kind: 'crematorium', roomId: 'secret_crypt', pos: [19.5, -FLOOR_HEIGHT, -24.6], label: 'Krematoriums-Ofen (Leiche verbrennen!)' },
-  { id: 'term_boiler_furnace', kind: 'boiler_furnace', roomId: 'boiler', pos: [-25.0, -FLOOR_HEIGHT, 3.0], label: 'Heizungs-Hochofen (Alternativer Ofen!)' },
+  { id: 'term_boiler_furnace', kind: 'boiler_furnace', roomId: 'boiler', pos: [-25.0, -FLOOR_HEIGHT, 3.0], label: 'Heizungs-Hochofen' },
+  { id: 'term_garden_furnace', kind: 'garden_furnace', roomId: 'gardener_shed', pos: [-60.0, 0, -16.0], label: 'Verbrennungsofen des Gärtners' },
 ];
 
 /**
@@ -1091,6 +1151,8 @@ export const WORLD_TERMINALS = [
  */
 export const HIDING_SPOTS = [
   // EG (y = 0)
+  { id: 'hide_shed', roomId: 'gardener_shed', kind: 'locker', pos: [-47.0, 0, -24.8], exitPos: [-48.4, 0, -24.0], peekYaw: Math.PI / 2, label: 'Geräteschrank' },
+  { id: 'hide_cem', roomId: 'cemetery', kind: 'locker', pos: [-60.8, 0, 10.8], exitPos: [-59.4, 0, 9.6], peekYaw: -Math.PI / 4, label: 'Offenes Grab' },
   { id: 'hide_sec', roomId: 'security', kind: 'locker', pos: [-15.2, 0, 10.6], exitPos: [-13.9, 0, 10.6], peekYaw: -Math.PI / 2, label: 'Sicherheits-Spind' },
   { id: 'hide_din1', roomId: 'dining', kind: 'wardrobe', pos: [-29.2, 0, 9.5], exitPos: [-27.8, 0, 9.5], peekYaw: -Math.PI / 2, label: 'Alter Eichenschrank' },
   { id: 'hide_din2', roomId: 'dining', kind: 'wardrobe', pos: [-17.2, 0, 10.8], exitPos: [-17.2, 0, 9.4], peekYaw: Math.PI, label: 'Buffet-Schrank' },
@@ -1153,6 +1215,8 @@ export const SUPPLY_CRATES = [
  * 16 Lichtschalter an den Wänden (zum Verstecken im Dunkeln oder Ärgern der Crew)
  */
 export const LIGHT_SWITCHES = [
+  { id: 'sw_winter', roomId: 'wintergarden', pos: [-30.3, 1.35, 8.5] },
+  { id: 'sw_shed', roomId: 'gardener_shed', pos: [-46.3, 1.35, -10.0] },
   { id: 'sw_dining', roomId: 'dining', pos: [-16.3, 1.35, 1.5] },
   { id: 'sw_kitchen', roomId: 'kitchen', pos: [-20.5, 1.35, -6.3] },
   { id: 'sw_san', roomId: 'san_hall', pos: [16.3, 1.35, 1.5] },

@@ -2,6 +2,22 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.6.0] - 2026-12-03
+
+### Neu
+- **Größere Karte:** ein Westflügel im Erdgeschoss mit Wintergarten, Gewächshaus, Friedhofsweg und Gärtnerhaus, mit eigenen Verstecken, Lichtschaltern und einer Überwachungskamera.
+- **Schwerere Hauptmission:** Die Leiche liegt jede Runde an einer anderen Stelle im verborgenen Untergeschoss. Verbrennen geht nur noch im Ofen des Gärtnerhauses, rund 140 Meter und zwei Etagen entfernt. Beim Tragen stöhnt sie und lockt Monster an.
+- **Monster mit Waffen:** Portier (Koffer), Puppe (Schere), Schlächter (Hackbeil), Direktor (Sektflasche) und Dämon (Feuerball) holen kurz aus und werfen. Wände halten Würfe auf, Ratten sind zu klein, um getroffen zu werden.
+- **Der Springteufel:** ein seltenes, starkes Monster in einer Kiste. Seine Spieluhr („Pop Goes the Weasel“, gemeinfrei) wird immer schneller, dann springt er heraus und jagt. Die Kiste ist gepanzert, und Treffer lassen die Kurbel schneller drehen.
+- **Witzigere Flüche:** Pups-Fluch, Kopfstand, Hasenplage und Disco-Inferno als Zauber, mit Anzeige, wer schuld ist.
+
+### Geändert
+- Monster haben 25 % mehr Lebenspunkte, machen 20 % mehr Schaden und sind 8 % schneller.
+- Krypta-Krematorium und Heizungsofen verbrennen die Leiche nicht mehr, sie geben nur noch Hinweise.
+
+### Leistung
+- **Deutlich flüssiger:** Statt 34 Raumlampen und einer Lampe pro Mitspieler gleichzeitig rechnet das Spiel nur noch mit wenigen Lampen in der Nähe, und das Ein- und Ausschalten von Taschenlampen löst keine Ruckler mehr aus. Einfacheres Beleuchtungsmodell für alle Oberflächen. Gemessen mit Software-Grafik: 2 Spieler von 19,7 auf 43,6 Bilder pro Sekunde, 6 Spieler von 6,8 auf 19,1, schlimmster Ruckler von 317 auf 83 Millisekunden.
+
 ## [1.5.0] - 2026-12-02
 
 ### Neu

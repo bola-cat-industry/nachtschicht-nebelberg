@@ -17,6 +17,7 @@ import {
   getRoomCenter,
 } from '../shared/mapData.js';
 import { PLAYER_COLORS, PLAYER_HATS } from '../shared/constants.js';
+import { addFate } from './fates.js';
 
 const rand = (min, max) => min + Math.random() * (max - min);
 const randInt = (min, max) => Math.floor(rand(min, max + 1));
@@ -333,6 +334,41 @@ export const BOOK_SPELLS = [
       }
       p.coins += total;
       return `Unsichtbare Finger klauen allen anderen Münzen: ${total} gehen an ${p.name}!`;
+    },
+  },
+  {
+    id: 'fart_curse', kind: 'funny', weight: 2,
+    cast(room, p) {
+      const target = pick(othersAlive(room, p)) || p;
+      const sec = randInt(90, 150);
+      addFate(room, 'fart', p, [target.id], sec);
+      return `${target.name} hat jetzt den Pups-Fluch. Für ${Math.round(sec / 60)} Minuten hört das ganze Haus mit, die Monster auch.`;
+    },
+  },
+  {
+    id: 'headstand', kind: 'funny', weight: 1.6,
+    cast(room, p) {
+      const target = pick(othersAlive(room, p)) || p;
+      const sec = randInt(25, 40);
+      addFate(room, 'upsidedown', p, [target.id], sec);
+      return `Für ${target.name} steht die Welt ${sec} Sekunden lang Kopf!`;
+    },
+  },
+  {
+    id: 'bunny_plague', kind: 'funny', weight: 1.6,
+    cast(room, p) {
+      const sec = randInt(60, 100);
+      addFate(room, 'bunny', p, null, sec);
+      return `Hasenplage! Alle hüpfen ${sec} Sekunden lang wie die Osterhasen.`;
+    },
+  },
+  {
+    id: 'disco_inferno', kind: 'funny', weight: 1.4,
+    cast(room, p) {
+      const sec = randInt(80, 120);
+      addFate(room, 'disco', p, null, sec);
+      addFate(room, 'bighead', p, null, sec);
+      return `Disco-Inferno! Riesenköpfe und Regenbogen-Taschenlampen für alle, ${sec} Sekunden lang.`;
     },
   },
   {

@@ -16,7 +16,7 @@
   <img src="docs/screenshots/einladung.png" alt="Einladungsansicht: Name ist vorausgefüllt, ein Klick auf Beitreten" width="355">
   <img src="docs/screenshots/schicht-tafel.png" alt="Schicht-Tafel mit Haupt- und Nebenaufträgen im Spiel" width="355">
 </p>
-<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.5.0.</sub>
+<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.6.0.</sub>
 
 ## Inhalt
 
@@ -25,6 +25,7 @@
 - [Mit Freunden online spielen](#mit-freunden-online-spielen)
 - [Steuerung](#steuerung)
 - [Mit vielen Leuten spielen](#mit-vielen-leuten-spielen)
+- [Das Haus und seine Bewohner](#das-haus-und-seine-bewohner)
 - [Schicksalsfragen](#schicksalsfragen)
 - [Zauber](#zauber)
 - [Wer darf mitspielen?](#wer-darf-mitspielen)
@@ -118,6 +119,13 @@ Was das für die Technik heißt:
 
 Je mehr Leute, desto mehr Grafik auf einmal (Taschenlampen, Figuren). Auf schwachen Laptops in **ESC → Einstellungen** die Grafik herunterstellen.
 
+## Das Haus und seine Bewohner
+
+- **Haus Nebelberg** hat drei Etagen und seit 1.6.0 einen Westflügel mit Wintergarten, Gewächshaus, Friedhofsweg und Gärtnerhaus.
+- **Die Hauptmission:** Die verfluchte Leiche des Gründers liegt irgendwo im verborgenen Untergeschoss, jede Runde woanders. Verbrannt werden kann sie nur in einem einzigen Ofen, und der steht nicht in der Nähe. Beim Tragen stöhnt sie und lockt Monster an.
+- **Die Monster** halten mehr aus und treffen härter. Einige werfen mit dem, was sie in der Hand haben. Wer früh genug zur Seite springt, weicht aus.
+- **Der Springteufel** ist selten und gefährlich. Wer eine Spieluhr hört, die immer schneller wird, sollte sich beeilen.
+
 ## Schicksalsfragen
 
 Ab und zu, etwa alle 4 bis 6 Minuten, bekommt eine zufällige Person eine absurde Frage gestellt (Nutella mit oder ohne Butter? Schlager oder Heavy Metal?) und hat 18 Sekunden Zeit. Die Antwort löst meistens ein **Schicksal** aus, das ein paar Minuten anhält und oft alle trifft: Riesenköpfe, Disco-Taschenlampen, Watschelgang, Quietschschuhe, Gartenzwerge, eine Klon-Schicht ohne Namensschilder oder ein Monster-Magnet.
@@ -128,7 +136,7 @@ Links im Bild steht, welche Schicksale gerade laufen, wen sie treffen, wie lange
 
 Zauberbücher liegen im Haus, fallen von Monstern oder stehen im Automaten. Jede Seite trägt nur einen **Decknamen**. Was er bewirkt, merkt man erst beim Vorlesen, und **jede Runde werden die Namen neu ausgelost**. Innerhalb einer Runde bedeutet ein Name aber immer dasselbe, also lohnt es sich, gemeinsam mitzuschreiben.
 
-- **30 Buchzauber**, von Heilung und Goldregen über Riesenwuchs, Platztausch und Spiegelwelt bis zum versehentlich beschworenen Dämon. Viele Effekte würfeln zusätzlich ihre Stärke, Dauer oder ihr Opfer aus.
+- **34 Buchzauber**, von Heilung und Goldregen über Riesenwuchs, Platztausch, Pups-Fluch, Kopfstand und Hasenplage bis zum versehentlich beschworenen Dämon. Viele Effekte würfeln zusätzlich ihre Stärke, Dauer oder ihr Opfer aus.
 - **9 Wandinschriften**, deutlich stärker und deutlich seltener: In den meisten Runden taucht keine oder eine auf, manchmal erscheint mitten im Spiel eine neue. Sie können euch retten oder alles ruinieren.
 - **Mondphase:** Jede Runde steht ein anderer Mond über dem Haus. Er verschiebt, ob Zauber eher helfen, eher albern sind oder eher schaden, und wie viele Inschriften es gibt.
 - **Flüche** treffen manchmal andere. Manche lassen sich nur auf eine ganz bestimmte Weise brechen, und nicht jeder erfährt, wie.
@@ -177,7 +185,7 @@ npm run dev:client   # Vite mit Hot Reload auf :5173 (leitet /ws an :3000 weiter
 npm test   # Zugang, Abschließen, Entfernen und alle Zauber
 ```
 
-Die CI baut das Spiel bei jedem Push mit Node 22 und 24, prüft, ob der Server startet und die Seite ausliefert, und führt `npm test` aus: Integrationstests gegen den echten Server (Zugangsschlüssel, Namen, Raum abschließen, Entfernen, kaputte Nachrichten) und Tests für das Zaubersystem (jeder Zauber einzeln, mit und ohne Mitspieler, Flüche und Wandinschriften). Für Gegner und Aufträge gibt es noch keine eigenen Tests.
+Die CI baut das Spiel bei jedem Push mit Node 22 und 24, prüft, ob der Server startet und die Seite ausliefert, und führt `npm test` aus: Integrationstests gegen den echten Server (Zugangsschlüssel, Namen, Raum abschließen, Entfernen, kaputte Nachrichten) und Tests für Zauber, Schicksale, Monster-Waffen, den Springteufel, die Karte und die Leichen-Mission. Die übrigen Aufträge und die Gegner-KI im Detail sind noch nicht getestet.
 
 ## Versionen
 
@@ -190,7 +198,9 @@ Die CI baut das Spiel bei jedem Push mit Node 22 und 24, prüft, ob der Server s
 ├── index.html          # Einstiegsseite mit allen UI-Overlays
 ├── client/             # Browser: 3D-Welt (Three.js), Steuerung, Audio, Voice-Chat, Oberfläche
 ├── server/             # Node: Räume, Gegner-KI, Aufträge, Events (Start: server/index.js)
-│   └── spells.js       # Zauber, Decknamen, Mondphasen, Wandinschriften
+│   ├── spells.js       # Zauber, Decknamen, Mondphasen, Wandinschriften
+│   ├── fates.js        # Lang anhaltende Schicksale mit Schuldigem
+│   └── entities.js     # Monster-KI, Waffen, Springteufel
 ├── shared/             # Karte, Gegenstände und Netzwerk-Protokoll für beide Seiten
 ├── scripts/online.js   # npm run online: Build, Server mit Schlüssel, HTTPS-Tunnel, Einladungslink
 ├── tests/              # npm test: Integrationstests gegen den echten Server

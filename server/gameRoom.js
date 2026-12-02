@@ -131,6 +131,9 @@ export class GameRoom {
     // Long, silly effects from fate questions, with who caused them.
     this.fates = [];
     this.fateSeq = 1;
+    // Weapons thrown by monsters.
+    this.projectiles = [];
+    this.projectileSeq = 1;
     // World state: slow-changing parts are only sent when they change, when
     // someone joins, and every FULL_STATE_EVERY ticks as a safety net.
     this.slowStateCache = new Map();
@@ -737,6 +740,7 @@ export class GameRoom {
 
   startMatch() {
     clearFates(this);
+    this.projectiles = [];
     this.phase = 'playing';
     this.elapsedSec = 0;
     this.initDoors();
@@ -1199,6 +1203,15 @@ export class GameRoom {
               if (cp) cp.stats.teamCarrySec += dt;
             }
           }
+          // The cursed corpse groans while it is carried and draws monsters in.
+          if (prop.isCorpse) {
+            prop.groanTimer = (prop.groanTimer ?? 6) - dt;
+            if (prop.groanTimer <= 0) {
+              prop.groanTimer = 9 + Math.random() * 6;
+              this.entities.emitNoise(prop.pos.x, prop.pos.y, prop.pos.z, 30, 1.6, prop.carriers[0]);
+              this.broadcastSound('whisper_mimic', prop.pos.x, prop.pos.y, prop.pos.z, 24);
+            }
+          }
           const rm = getRoomAt(prop.pos.x, prop.pos.y, prop.pos.z);
           if (!prop.isCorpse && rm && rm.id === 'lobby' && prop.pos.z < 5.0) {
             prop.carriers.forEach((cid) => {
@@ -1211,6 +1224,8 @@ export class GameRoom {
         }
       }
     }
+
+    this.updateProjectiles(dt);
 
     this.entities.update(
       dt,
@@ -1391,6 +1406,16 @@ export class GameRoom {
       p.x = res.x;
       p.y = res.y;
       p.z = res.z;
+    }
+
+    // Fart curse (fate): every few seconds, audible to everyone near, and to monsters.
+    if (p.alive && hasFate(this, p, 'fart')) {
+      p.fartTimer = (p.fartTimer ?? 3) - dt;
+      if (p.fartTimer <= 0) {
+        p.fartTimer = 5 + Math.random() * 5;
+        this.broadcastSound('fart', p.x, p.y, p.z, 16, { pitch: 0.7 + Math.random() * 0.8 });
+        this.entities.emitNoise(p.x, p.y, p.z, 11, 0.9, p.id);
+      }
     }
 
     // Squeaky shoes (fate): every few steps a squeak that everyone nearby hears.
@@ -1773,16 +1798,54 @@ export class GameRoom {
     }
   }
 
-  damagePlayer(p, dmg, entity) {
+  damagePlayer(p, dmg, entity, opts = {}) {
     if (!p.alive) return;
     p.hp = Math.max(0, p.hp - dmg);
-    p.sanity = Math.max(0, p.sanity - 15);
+    p.sanity = Math.max(0, p.sanity - (opts.ranged ? 6 : 15));
     p.stats.damageTaken += dmg;
 
-    this.sendTo(p.id, MSG.JUMPSCARE, { entityType: entity.type, hp: p.hp });
-    this.broadcastSound('jumpscare', p.x, p.y, p.z, 18, { entityType: entity.type });
+    if (opts.ranged) {
+      // A thrown weapon: no full-screen jumpscare, just a hit.
+      this.sendTo(p.id, MSG.EVENT_FEED, { text: `Getroffen von ${opts.label}! -${dmg} HP`, level: 'danger' });
+      this.broadcastSound('hit_crit', p.x, p.y, p.z, 12);
+    } else {
+      this.sendTo(p.id, MSG.JUMPSCARE, { entityType: entity.type, hp: p.hp });
+      this.broadcastSound('jumpscare', p.x, p.y, p.z, 18, { entityType: entity.type });
+    }
 
     if (p.hp <= 0) this.handlePlayerDeath(p);
+  }
+
+  updateProjectiles(dt) {
+    for (const pr of [...this.projectiles]) {
+      const nx = pr.x + pr.vx * dt;
+      const nz = pr.z + pr.vz * dt;
+      pr.ttl -= dt;
+      const gone = () => (this.projectiles = this.projectiles.filter((x) => x !== pr));
+      if (!hasLineOfSight({ x: pr.x, y: pr.y - 1.2, z: pr.z }, { x: nx, y: pr.y - 1.2, z: nz }, this.doorsState)) {
+        this.broadcastSound('crash', nx, pr.y, nz, 10);
+        gone();
+        continue;
+      }
+      pr.x = nx;
+      pr.z = nz;
+      const victim = [...this.players.values()].find(
+        (p) =>
+          p.alive &&
+          !p.disconnected &&
+          !p.hidingSpotId &&
+          // Rats are too small: everything flies right over them.
+          !p.isRat &&
+          Math.abs(p.y + 1.2 - pr.y) < 1.0 &&
+          Math.hypot(p.x - pr.x, p.z - pr.z) < 0.6
+      );
+      if (victim) {
+        this.damagePlayer(victim, pr.dmg, { type: pr.ownerType }, { ranged: true, label: pr.label });
+        gone();
+        continue;
+      }
+      if (pr.ttl <= 0) gone();
+    }
   }
 
   handlePlayerDeath(p) {
@@ -2418,7 +2481,7 @@ export class GameRoom {
 
       case 'exit_door': {
         if (!this.quests.unlockedFlags.exitUnlocked) {
-          this.sendTo(p.id, MSG.ERROR, { message: 'Die Ausgangstür ist verriegelt! Verbrennt die verfluchte Leiche aus der Krypta [UG]!' });
+          this.sendTo(p.id, MSG.ERROR, { message: 'Die Ausgangstür ist verriegelt! Verbrennt zuerst die verfluchte Leiche im Ofen des Gärtnerhauses (EG, ganz im Westen)!' });
           this.broadcastSound('locked', p.x, p.y, p.z, 10);
           return;
         }
@@ -2426,8 +2489,21 @@ export class GameRoom {
         break;
       }
 
-      case 'crematorium':
+      case 'crematorium': {
+        this.sendTo(p.id, MSG.EVENT_FEED, {
+          text: 'Das Krematorium ist seit 1924 erloschen. Auf einem verkohlten Zettel steht: „Der Gärtner verbrennt alles im Ofen hinter dem Gewächshaus.“',
+          level: 'info',
+        });
+        break;
+      }
       case 'boiler_furnace': {
+        this.sendTo(p.id, MSG.EVENT_FEED, {
+          text: 'Viel zu klein für eine ganze Leiche. Der große Ofen steht im Gärtnerhaus, ganz im Westen des Erdgeschosses.',
+          level: 'info',
+        });
+        break;
+      }
+      case 'garden_furnace': {
         this.burnFounderCorpse(p, term.kind);
         break;
       }
@@ -2707,15 +2783,15 @@ export class GameRoom {
       p.carryingHeavyId === corpse.id ||
       Math.hypot(corpse.pos.x - p.x, corpse.pos.z - p.z) < 5.5;
     if (!nearFurnace) {
-      this.sendTo(p.id, MSG.ERROR, { message: 'Bringt zuerst die Verfluchte Leiche aus der Krypta [UG] hierher!' });
+      this.sendTo(p.id, MSG.ERROR, { message: 'Bringt zuerst die verfluchte Leiche aus dem Untergeschoss hierher!' });
       return;
     }
 
-    if (furnaceKind === 'crematorium') {
+    if (furnaceKind === 'garden_furnace') {
       const hasFuel = p.slots.some((s) => s && (s.itemId === 'lighter_fuel' || s.itemId === 'flare_gun'));
       if (!hasFuel) {
         this.sendTo(p.id, MSG.ERROR, {
-          message: 'Kein Feuer! Holt Weih-Benzin & Zünder (Küche/Heizung) oder schleppt die Leiche zum Heizungs-Hochofen!',
+          message: 'Der Ofen ist kalt! Holt Weih-Benzin und Zünder (liegen in Küche und Heizungskeller) oder schießt mit der Leuchtpistole hinein.',
         });
         return;
       }
@@ -3214,6 +3290,8 @@ export class GameRoom {
         frozen: e.frozen,
         disguise: e.disguise,
         speaking: e.speakingTimer > 0,
+        windup: e.windupTimer > 0,
+        ...(e.type === 'jester' ? { tempo: Number(e.tempo.toFixed(2)), popped: e.popped } : {}),
       }));
 
     const propsState = this.quests.props
@@ -3278,6 +3356,15 @@ export class GameRoom {
       alarmActive: this.alarmTimer > 0,
       pinkNightmare: this.pinkNightmareTimer > 0,
       fates: fatesForClient(this),
+      projectiles: this.projectiles.map((pr) => ({
+        id: pr.id,
+        kind: pr.kind,
+        x: Number(pr.x.toFixed(2)),
+        y: Number(pr.y.toFixed(2)),
+        z: Number(pr.z.toFixed(2)),
+        vx: Number(pr.vx.toFixed(2)),
+        vz: Number(pr.vz.toFixed(2)),
+      })),
       players: playersState,
       entities: entitiesState,
       flares: this.flares,

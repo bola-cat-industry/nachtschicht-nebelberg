@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { litMaterial } from './materials.js';
 import {
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_HEIGHT,
@@ -80,8 +81,8 @@ export class PlayerController {
     this.viewmodel.clear();
     if (!itemId) return;
 
-    const metal = new THREE.MeshStandardMaterial({ color: 0x30343b, metalness: 0.7, roughness: 0.35 });
-    const wood = new THREE.MeshStandardMaterial({ color: 0x5c361d, roughness: 0.85 });
+    const metal = litMaterial({ color: 0x30343b, metalness: 0.7, roughness: 0.35 });
+    const wood = litMaterial({ color: 0x5c361d, roughness: 0.85 });
 
     if (itemId === 'pistol') {
       const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.28), metal);
@@ -97,7 +98,7 @@ export class PlayerController {
     } else if (itemId === 'flare_gun') {
       const barrel = new THREE.Mesh(
         new THREE.BoxGeometry(0.06, 0.07, 0.26),
-        new THREE.MeshStandardMaterial({ color: 0xcc3322, roughness: 0.6 })
+        litMaterial({ color: 0xcc3322, roughness: 0.6 })
       );
       const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.07), metal);
       grip.position.set(0, -0.07, 0.08);
@@ -105,7 +106,7 @@ export class PlayerController {
     } else if (itemId === 'taser') {
       const body = new THREE.Mesh(
         new THREE.BoxGeometry(0.06, 0.06, 0.32),
-        new THREE.MeshStandardMaterial({ color: 0xd4a62a })
+        litMaterial({ color: 0xd4a62a })
       );
       const tip = new THREE.Mesh(
         new THREE.BoxGeometry(0.07, 0.03, 0.05),
@@ -122,7 +123,7 @@ export class PlayerController {
     } else if (itemId === 'polaroid') {
       const cam = new THREE.Mesh(
         new THREE.BoxGeometry(0.18, 0.14, 0.14),
-        new THREE.MeshStandardMaterial({ color: 0x222226 })
+        litMaterial({ color: 0x222226 })
       );
       const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.05, 8), metal);
       lens.rotation.x = Math.PI / 2;
@@ -132,18 +133,18 @@ export class PlayerController {
       const col = itemId === 'gas_can' ? 0xb82222 : itemId === 'blood_chalice' ? 0xd4aa3b : 0x5c2e6e;
       const box = new THREE.Mesh(
         new THREE.BoxGeometry(0.16, 0.18, 0.16),
-        new THREE.MeshStandardMaterial({ color: col, emissive: 0x220808 })
+        litMaterial({ color: col, emissive: 0x220808 })
       );
       this.viewmodel.add(box);
     } else if (itemId === 'spellbook_chaos' || itemId === 'spellbook_cursed') {
       const coverCol = itemId === 'spellbook_cursed' ? 0x5c1118 : 0x3b1e5e;
       const cover = new THREE.Mesh(
         new THREE.BoxGeometry(0.24, 0.03, 0.19),
-        new THREE.MeshStandardMaterial({ color: coverCol, roughness: 0.7 })
+        litMaterial({ color: coverCol, roughness: 0.7 })
       );
       const pages = new THREE.Mesh(
         new THREE.BoxGeometry(0.21, 0.035, 0.16),
-        new THREE.MeshStandardMaterial({ color: 0xefe3c8 })
+        litMaterial({ color: 0xefe3c8 })
       );
       pages.position.y = 0.015;
       const rune = new THREE.Mesh(
@@ -156,11 +157,11 @@ export class PlayerController {
     } else if (itemId === 'ugly_baby') {
       const cloth = new THREE.Mesh(
         new THREE.BoxGeometry(0.18, 0.22, 0.14),
-        new THREE.MeshStandardMaterial({ color: 0x62734d, roughness: 0.9 })
+        litMaterial({ color: 0x62734d, roughness: 0.9 })
       );
       const head = new THREE.Mesh(
         new THREE.SphereGeometry(0.09, 8, 8),
-        new THREE.MeshStandardMaterial({ color: 0xd9c2aa, roughness: 0.85 })
+        litMaterial({ color: 0xd9c2aa, roughness: 0.85 })
       );
       head.position.set(0, 0.15, 0);
       const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));

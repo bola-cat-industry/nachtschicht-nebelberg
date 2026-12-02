@@ -531,6 +531,44 @@ net.on(MSG.PINK_NIGHTMARE, (msg) => {
   }
 });
 
+// ======================== FLASHLIGHT POOL ========================
+// A fixed number of SpotLights for other players' flashlights, given to the
+// nearest ones each frame. A fixed count means no shader recompiles.
+const FLASHLIGHT_POOL = 3;
+const flashPool = [];
+const tmpA = new THREE.Vector3();
+const tmpB = new THREE.Vector3();
+function assignFlashlightPool(remotePlayers) {
+  if (flashPool.length === 0) {
+    for (let i = 0; i < FLASHLIGHT_POOL; i++) {
+      const s = new THREE.SpotLight(0xfff0cc, 0, 16, Math.PI / 5, 0.55, 1.5);
+      scene.add(s, s.target);
+      flashPool.push(s);
+    }
+  }
+  const lit = [];
+  for (const rp of remotePlayers) {
+    const av = remoteAvatars.get(rp.id);
+    if (!av || !av.userData.flashSpot.visible || !av.visible) continue;
+    av.userData.flashSpot.getWorldPosition(tmpA);
+    lit.push({ av, d: tmpA.distanceTo(controller.pos) });
+  }
+  lit.sort((a, b) => a.d - b.d);
+  flashPool.forEach((s, i) => {
+    const item = lit[i];
+    if (!item || item.d > 30) {
+      s.intensity = 0;
+      return;
+    }
+    const anchor = item.av.userData.flashSpot;
+    anchor.getWorldPosition(s.position);
+    anchor.userData.target.getWorldPosition(tmpB);
+    s.target.position.copy(tmpB);
+    s.color.copy(anchor.color);
+    s.intensity = 2.2;
+  });
+}
+
 // ======================== FATES ========================
 // Which fates hit a player: { bighead, disco, duckwalk, hideName, ... }.
 function fatesFx(playerId) {
@@ -1582,7 +1620,14 @@ function animate(now) {
   const myFx = fatesFx(myId);
   if (myFx.disco) controller.flashlight.color.setHSL((now * 0.0004) % 1, 1, 0.62);
   else controller.flashlight.color.setHex(0xfff1cf);
-  controller.camera.rotation.z = myFx.duckwalk ? Math.sin(now * 0.012) * 0.045 : 0;
+  controller.camera.rotation.z = (myFx.duckwalk ? Math.sin(now * 0.012) * 0.045 : 0) + (myFx.upsidedown ? Math.PI : 0);
+  if (myFx.bunny) controller.camera.position.y += Math.abs(Math.sin(now * 0.009)) * 0.5;
+
+  // Springteufel music boxes play while the box is closed.
+  for (const e of latestWorld.entities || []) {
+    if (e.type === 'jester' && !e.popped) sound.tickMusicBox(e.id, e.tempo, e.x, e.y + 0.6, e.z);
+  }
+  sound.pruneMusicBoxes();
 
   // Sync remote players
   const remotePlayers = (latestWorld.players || []).filter((p) => p.id !== myId);
@@ -1609,6 +1654,8 @@ function animate(now) {
       remoteAvatars.delete(id);
     }
   }
+
+  assignFlashlightPool(remotePlayers);
 
   voice.updateSpatialAudio(me || controller.pos, remotePlayers, latestWorld.doors);
   world.syncWorldState(latestWorld, controller.pos, cctvActive, dt);
