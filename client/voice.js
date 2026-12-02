@@ -30,7 +30,8 @@ export class VoiceManager {
   async init(audioCtx) {
     this.ctx = audioCtx;
     try {
-      const resp = await fetch('/api/ice-config');
+      const query = this.net.key ? `?key=${encodeURIComponent(this.net.key)}` : '';
+      const resp = await fetch(`/api/ice-config${query}`);
       if (resp.ok) {
         const cfg = await resp.json();
         if (Array.isArray(cfg.iceServers) && cfg.iceServers.length > 0) {

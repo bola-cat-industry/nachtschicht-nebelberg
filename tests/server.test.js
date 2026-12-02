@@ -36,7 +36,7 @@ before(async () => {
   });
   for (let i = 0; i < 50; i++) {
     try {
-      const res = await fetch(`http://127.0.0.1:${port}/api/ice-config`);
+      const res = await fetch(`http://127.0.0.1:${port}/api/ice-config?key=${KEY}`);
       if (res.ok) return;
     } catch {
       // Not up yet
@@ -82,6 +82,17 @@ async function connect(key = KEY) {
     close: () => ws.close(),
   };
   return client;
+}
+
+// Close code of a socket, or 'still open' if the server does not close it in time.
+function closeCode(ws, ms = 3000) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve('still open'), ms);
+    ws.once('close', (code) => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+  });
 }
 
 async function join(room, name, clientId, key = KEY) {
@@ -233,7 +244,56 @@ describe('robustness', () => {
     await new Promise((r) => setTimeout(r, 300));
     d.close();
 
-    const res = await fetch(`http://127.0.0.1:${port}/api/ice-config`);
+    const res = await fetch(`http://127.0.0.1:${port}/api/ice-config?key=${KEY}`);
     assert.equal(res.status, 200);
+  });
+
+  test('a flooding connection gets dropped, the server stays up', async () => {
+    const c = await connect();
+    const closed = closeCode(c.ws);
+    for (let i = 0; i < 1000; i++) c.send('chat_message', { text: 'spam' });
+    assert.equal(await closed, 1008);
+
+    const other = await connect();
+    other.close();
+  });
+
+  test('a few large frames in a row hit the byte limit', async () => {
+    const c = await connect();
+    const closed = closeCode(c.ws);
+    // 10 frames of 200 kB: far below the message limit, far above the byte budget.
+    const big = 'x'.repeat(200 * 1024);
+    for (let i = 0; i < 10; i++) c.ws.send(big);
+    assert.equal(await closed, 1008);
+  });
+
+  test('chat messages are rate limited per player', async () => {
+    const room = newRoomCode();
+    const a = await join(room, 'Anna', 'client-chat-a001');
+    const b = await join(room, 'Ben', 'client-chat-b001');
+    for (let i = 0; i < 5; i++) a.c.send('chat_message', { text: `hallo ${i}` });
+    await new Promise((r) => setTimeout(r, 300));
+    const got = b.c.messages.filter((m) => m.type === 'chat_message');
+    assert.equal(got.length, 1);
+    a.c.close();
+    b.c.close();
+  });
+});
+
+describe('http hardening', () => {
+  test('ICE config with TURN credentials needs the key', async () => {
+    const without = await fetch(`http://127.0.0.1:${port}/api/ice-config`);
+    assert.equal(without.status, 401);
+    const wrong = await fetch(`http://127.0.0.1:${port}/api/ice-config?key=wrong`);
+    assert.equal(wrong.status, 401);
+    const right = await fetch(`http://127.0.0.1:${port}/api/ice-config?key=${KEY}`);
+    assert.equal(right.status, 200);
+  });
+
+  test('pages carry a Content-Security-Policy', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/`);
+    const csp = res.headers.get('content-security-policy') || '';
+    assert.match(csp, /script-src 'self'/);
+    assert.match(csp, /object-src 'none'/);
   });
 });

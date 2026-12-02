@@ -20,6 +20,29 @@ const GAME_KEY = process.env.GAME_KEY || '';
 const MAX_ROOMS = 20;
 const ROOM_CODE_RE = /^[A-Z0-9]{1,6}$/;
 
+// Per-connection flood guard (token buckets). A normal client sends input at 20 Hz
+// plus short bursts: joining a full room of 10 opens voice to 9 peers at once,
+// each with an offer or answer and a handful of ICE candidates.
+const MSG_BURST = 300; // messages
+const MSG_PER_SEC = 100;
+const BYTES_BURST = 768 * 1024; // room for a few voice clips or photos at once
+const BYTES_PER_SEC = 192 * 1024;
+
+// Content-Security-Policy: scripts and styles only from this server. Inline styles
+// stay allowed for the style="" attributes in index.html; photos are data: URLs.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
+  "connect-src 'self' ws: wss:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 function keyMatches(given) {
   if (!GAME_KEY) return true;
   if (typeof given !== 'string') return false;
@@ -36,6 +59,7 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+  res.setHeader('Content-Security-Policy', CSP);
   next();
 });
 
@@ -57,7 +81,12 @@ const wss = new WebSocketServer({
   },
 });
 
-app.get('/api/ice-config', (_req, res) => {
+app.get('/api/ice-config', (req, res) => {
+  // TURN credentials are only for invited players.
+  if (!keyMatches(req.query.key)) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
   const iceServers = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
@@ -107,7 +136,32 @@ wss.on('connection', (ws) => {
   // Without this, one broken or oversized frame would crash the whole server.
   ws.on('error', () => ws.terminate());
 
+  const bucket = { msgs: MSG_BURST, bytes: BYTES_BURST, at: Date.now() };
+  function allowMessage(size) {
+    const now = Date.now();
+    const sec = (now - bucket.at) / 1000;
+    bucket.at = now;
+    bucket.msgs = Math.min(MSG_BURST, bucket.msgs + sec * MSG_PER_SEC) - 1;
+    bucket.bytes = Math.min(BYTES_BURST, bucket.bytes + sec * BYTES_PER_SEC) - size;
+    // Someone who keeps flooding long after the bucket ran dry is dropped.
+    if (bucket.msgs < -MSG_BURST || bucket.bytes < -BYTES_BURST) {
+      ws.close(1008, 'Zu viele Nachrichten');
+      return false;
+    }
+    return bucket.msgs >= 0 && bucket.bytes >= 0;
+  }
+
   ws.on('message', (raw) => {
+    if (!allowMessage(raw.length ?? 0)) return;
+    try {
+      handleMessage(raw);
+    } catch (err) {
+      // A bug in one handler must not take down every room on this server.
+      console.error('Message failed:', err.message);
+    }
+  });
+
+  function handleMessage(raw) {
     let msg;
     try {
       msg = JSON.parse(raw.toString());
@@ -161,7 +215,7 @@ wss.on('connection', (ws) => {
         console.error(`Message ${String(msg?.type).slice(0, 32)} failed:`, err.message);
       }
     }
-  });
+  }
 
   ws.on('close', () => {
     if (currentRoom) {
