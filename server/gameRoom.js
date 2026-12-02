@@ -1,6 +1,7 @@
 import {
   MAX_PLAYERS,
   BIG_GROUP,
+  INVENTORY_SLOTS,
   TICK_RATE,
   TICK_DT,
   PLAYER_COLORS,
@@ -37,6 +38,7 @@ import { MSG } from '../shared/protocol.js';
 import { QuestDirector, SECRET_TICS } from './quests.js';
 import { EntityManager } from './entities.js';
 import { DILEMMAS, resolveDilemma } from './dilemmas.js';
+import { clearFates, fatesForClient, hasFate, updateFates } from './fates.js';
 import {
   createSpellState,
   getSpell,
@@ -46,6 +48,10 @@ import {
   rollWallCount,
   rollWallSpellId,
 } from './spells.js';
+
+// Fate questions are rare: the first after 2.5 to 3.5 minutes, then every 4 to 6.
+const firstDilemmaDelay = () => 150 + Math.random() * 60;
+const nextDilemmaDelay = () => 240 + Math.random() * 120;
 
 // Full world state every 2 seconds (at 20 ticks per second).
 const FULL_STATE_EVERY = 40;
@@ -122,6 +128,9 @@ export class GameRoom {
     this.wallSpells = [];
     this.wallSpellIds = new Map();
     this.wallSeq = 1;
+    // Long, silly effects from fate questions, with who caused them.
+    this.fates = [];
+    this.fateSeq = 1;
     // World state: slow-changing parts are only sent when they change, when
     // someone joins, and every FULL_STATE_EVERY ticks as a safety net.
     this.slowStateCache = new Map();
@@ -145,7 +154,7 @@ export class GameRoom {
     this.alarmTimer = 0;
     this.pinkNightmareTimer = 0;
     this.pinkTriggeredAuto = false;
-    this.dilemmaTimer = 38;
+    this.dilemmaTimer = firstDilemmaDelay();
     this.activeDilemma = null;
     this.usedDilemmas = new Set();
     this.ambientScareTimer = 32;
@@ -219,6 +228,13 @@ export class GameRoom {
 
   broadcastSound(sound, x, y, z, radius = 16, extra = {}) {
     this.broadcast(MSG.SOUND_EVENT, { sound, x, y, z, radius, ...extra });
+  }
+
+  starterSlots() {
+    const slots = Array(INVENTORY_SLOTS).fill(null);
+    slots[0] = this.makeSlot('flashlight');
+    slots[1] = this.makeSlot('mop');
+    return slots;
   }
 
   makeSlot(itemId, battery = 100, charges = 3) {
@@ -362,12 +378,7 @@ export class GameRoom {
       score: 0,
       combo: 1,
       comboTimer: 0,
-      slots: [
-        this.makeSlot('flashlight'),
-        this.makeSlot('mop'),
-        null,
-        null,
-      ],
+      slots: this.starterSlots(),
       activeSlot: 0,
       carryingQuestItems: [],
       carryingHeavyId: null,
@@ -610,7 +621,7 @@ export class GameRoom {
 
       case MSG.SELECT_SLOT: {
         const idx = Number(msg.slot);
-        if (idx >= 0 && idx < 4) p.activeSlot = idx;
+        if (Number.isInteger(idx) && idx >= 0 && idx < p.slots.length) p.activeSlot = idx;
         break;
       }
 
@@ -725,6 +736,7 @@ export class GameRoom {
   }
 
   startMatch() {
+    clearFates(this);
     this.phase = 'playing';
     this.elapsedSec = 0;
     this.initDoors();
@@ -741,7 +753,7 @@ export class GameRoom {
     this.alarmTimer = 0;
     this.pinkNightmareTimer = 0;
     this.pinkTriggeredAuto = false;
-    this.dilemmaTimer = 38;
+    this.dilemmaTimer = firstDilemmaDelay();
     this.activeDilemma = null;
     this.usedDilemmas.clear();
     this.ambientScareTimer = 28;
@@ -861,12 +873,7 @@ export class GameRoom {
         dilemmasBad: 0,
         babiesSaved: 0,
       };
-      p.slots = [
-        this.makeSlot('flashlight'),
-        this.makeSlot('mop'),
-        null,
-        null,
-      ];
+      p.slots = this.starterSlots();
       const tic = shuffledTics[idx % shuffledTics.length];
       p.secretTic = tic;
       p.secretProgress = 0;
@@ -988,6 +995,7 @@ export class GameRoom {
 
   resetToLobby() {
     this.stopLoop();
+    clearFates(this);
     this.phase = 'lobby';
     this.pinkNightmareTimer = 0;
     this.alarmTimer = 0;
@@ -1055,6 +1063,7 @@ export class GameRoom {
 
     if (this.globalBlackoutTimer > 0) this.globalBlackoutTimer = Math.max(0, this.globalBlackoutTimer - dt);
     if (this.alarmTimer > 0) this.alarmTimer = Math.max(0, this.alarmTimer - dt);
+    updateFates(this, dt);
     if (this.pinkNightmareTimer > 0) {
       this.pinkNightmareTimer = Math.max(0, this.pinkNightmareTimer - dt);
       if (this.pinkNightmareTimer <= 0) {
@@ -1119,7 +1128,7 @@ export class GameRoom {
     } else {
       this.dilemmaTimer -= dt;
       if (this.dilemmaTimer <= 0) {
-        this.dilemmaTimer = 62 + Math.random() * 25;
+        this.dilemmaTimer = nextDilemmaDelay();
         this.triggerRandomDilemma();
       }
     }
@@ -1382,6 +1391,16 @@ export class GameRoom {
       p.x = res.x;
       p.y = res.y;
       p.z = res.z;
+    }
+
+    // Squeaky shoes (fate): every few steps a squeak that everyone nearby hears.
+    if (p.alive && moving && hasFate(this, p, 'squeaky')) {
+      p.squeakTick = (p.squeakTick || 0) + dt;
+      if (p.squeakTick >= (p.sprinting ? 0.38 : 0.55)) {
+        p.squeakTick = 0;
+        this.broadcastSound('squeak', p.x, p.y, p.z, 14);
+        this.entities.emitNoise(p.x, p.y, p.z, 7, 0.6, p.id);
+      }
     }
 
     // Check oil puddle slip for living players
@@ -3258,6 +3277,7 @@ export class GameRoom {
       globalBlackout: this.globalBlackoutTimer > 0,
       alarmActive: this.alarmTimer > 0,
       pinkNightmare: this.pinkNightmareTimer > 0,
+      fates: fatesForClient(this),
       players: playersState,
       entities: entitiesState,
       flares: this.flares,

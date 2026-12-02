@@ -2,7 +2,20 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
-## [Unreleased]
+## [1.5.0] - 2026-12-02
+
+### Neu
+- **Schicksale:** Die Schicksalsfragen lösen jetzt lustige Effekte aus, die 1 bis 3 Minuten anhalten und oft alle treffen: Riesenköpfe, Disco-Taschenlampen, Watschelgang, Quietschschuhe, Gartenzwerge, Riesenwuchs, Klon-Schicht (alle sehen gleich aus, keine Namensschilder) und Monster-Magnet.
+- Eine Liste im Bild zeigt alle laufenden Schicksale mit Ziel, Restzeit und wer schuld ist.
+- Vier neue Fragen: Geister-DJ, Mitternachtskatze, Hotel-Dusche und Geister-Polonaise.
+- **6 statt 4 Inventarplätze**, wählbar mit den Tasten 1 bis 6 oder dem Mausrad.
+
+### Geändert
+- Schicksalsfragen kommen viel seltener: die erste nach 2,5 bis 3,5 Minuten, danach alle 4 bis 6 Minuten statt etwa jede anderthalb Minuten.
+- Harte Strafen (45 Sekunden blind, Dämon, Stromausfall für alle) sind durch lustige Schicksale ersetzt.
+
+### Behoben
+- Ändert sich Farbe oder Hut eines Spielers (zum Beispiel durch einen Zauber), sehen das jetzt auch alle anderen.
 
 ### Sicherheit
 - **Flutschutz:** Jede Verbindung darf nur eine begrenzte Zahl an Nachrichten und Daten pro Sekunde schicken. Wer dauerhaft flutet, wird getrennt. Chat, Beweisfotos und Sprachclips haben zusätzlich eine kurze Abklingzeit pro Person.

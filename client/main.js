@@ -7,6 +7,7 @@ import {
   VENDING_STOCK,
   ACT_CLOCK_LABELS,
   MAX_PLAYERS,
+  INVENTORY_SLOTS,
 } from '../shared/constants.js';
 import { CCTV_CAMERAS, getRoomAt } from '../shared/mapData.js';
 import { MSG } from '../shared/protocol.js';
@@ -530,6 +531,44 @@ net.on(MSG.PINK_NIGHTMARE, (msg) => {
   }
 });
 
+// ======================== FATES ========================
+// Which fates hit a player: { bighead, disco, duckwalk, hideName, ... }.
+function fatesFx(playerId) {
+  const fx = {};
+  for (const f of latestWorld?.fates || []) {
+    if (f.kind === 'clones') fx.hideName = true;
+    if (!f.targetIds || f.targetIds.includes(playerId)) fx[f.kind] = true;
+  }
+  return fx;
+}
+
+let lastFatesSig = '';
+function renderFatesPanel(fates, players) {
+  const panel = document.getElementById('hud-fates');
+  const sig = fates.map((f) => `${f.id}:${f.sec}:${f.causedBy}`).join('|');
+  if (sig === lastFatesSig) return;
+  lastFatesSig = sig;
+  panel.classList.toggle('hidden', fates.length === 0);
+  const title = document.createElement('div');
+  title.className = 'fates-title';
+  title.textContent = 'Laufende Schicksale';
+  const rows = fates.map((f) => {
+    const row = document.createElement('div');
+    row.className = 'fate-row';
+    const who = f.targetIds
+      ? f.targetIds.map((id) => players.find((p) => p.id === id)?.name || '?').join(', ')
+      : 'alle';
+    const top = document.createElement('div');
+    top.textContent = `${f.label} · ${who} · ${Math.floor(f.sec / 60)}:${String(f.sec % 60).padStart(2, '0')}`;
+    const blame = document.createElement('div');
+    blame.className = 'fate-blame';
+    blame.textContent = `Schuld: ${f.causedBy}`;
+    row.append(top, blame);
+    return row;
+  });
+  panel.replaceChildren(title, ...rows);
+}
+
 let spellBannerTimer = null;
 net.on(MSG.SPELL_CAST, (msg) => {
   const el = document.getElementById('spell-banner');
@@ -787,6 +826,46 @@ function drawDilemmaPortrait(cv, portrait) {
     ctx.fillStyle = '#5c3c09';
     ctx.font = 'bold 26px monospace';
     ctx.fillText('?', 72, 70);
+  } else if (portrait === 'mic') {
+    ctx.fillStyle = '#9aa3ad';
+    ctx.beginPath();
+    ctx.arc(80, 42, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2b2f36';
+    ctx.fillRect(74, 62, 12, 46);
+    ctx.fillStyle = '#ff4fd8';
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText('♪', 26, 40);
+    ctx.fillText('♫', 124, 72);
+  } else if (portrait === 'cat') {
+    ctx.fillStyle = '#16131a';
+    ctx.beginPath();
+    ctx.arc(80, 66, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(52, 46); ctx.lineTo(58, 18); ctx.lineTo(72, 38);
+    ctx.moveTo(108, 46); ctx.lineTo(102, 18); ctx.lineTo(88, 38);
+    ctx.fill();
+    ctx.fillStyle = '#e8ff3a';
+    ctx.fillRect(62, 58, 12, 8);
+    ctx.fillRect(86, 58, 12, 8);
+  } else if (portrait === 'shower') {
+    ctx.fillStyle = '#b9c2c9';
+    ctx.fillRect(60, 18, 40, 10);
+    ctx.fillRect(76, 8, 8, 12);
+    ctx.fillStyle = '#6fc3ff';
+    for (let i = 0; i < 14; i++) ctx.fillRect(58 + (i % 7) * 7, 36 + Math.floor(i / 7) * 30 + (i % 3) * 6, 2, 18);
+  } else if (portrait === 'conga') {
+    const cols = ['#9ad7ff', '#c9f0c0', '#ffd6a0', '#e7b6ff'];
+    cols.forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.globalAlpha = 0.75;
+      ctx.beginPath();
+      ctx.arc(30 + i * 34, 50 + (i % 2) * 8, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(22 + i * 34, 62 + (i % 2) * 8, 16, 34);
+    });
+    ctx.globalAlpha = 1;
   } else {
     ctx.fillStyle = '#a82235';
     ctx.beginPath();
@@ -1242,10 +1321,10 @@ window.addEventListener('keydown', (e) => {
     net.send(MSG.DROP_ITEM);
   } else if (e.code === 'KeyV') {
     controller.talkingRadio = true;
-  } else if (e.code === 'Digit1') net.send(MSG.SELECT_SLOT, { slot: 0 });
-  else if (e.code === 'Digit2') net.send(MSG.SELECT_SLOT, { slot: 1 });
-  else if (e.code === 'Digit3') net.send(MSG.SELECT_SLOT, { slot: 2 });
-  else if (e.code === 'Digit4') net.send(MSG.SELECT_SLOT, { slot: 3 });
+  } else if (/^Digit[1-9]$/.test(e.code)) {
+    const slot = Number(e.code.slice(5)) - 1;
+    if (slot < INVENTORY_SLOTS) net.send(MSG.SELECT_SLOT, { slot });
+  }
   else if (e.code === 'KeyE') {
     const me = latestWorld?.players?.find((p) => p.id === myId);
     if (me?.hidingSpotId) {
@@ -1267,6 +1346,24 @@ window.addEventListener('keydown', (e) => {
     }
   }
 });
+
+// Mouse wheel cycles through the inventory.
+let lastWheelAt = 0;
+window.addEventListener(
+  'wheel',
+  (e) => {
+    if (currentPhase !== 'playing' || activeModal || chatOpen || !latestWorld) return;
+    const now = performance.now();
+    if (now - lastWheelAt < 110 || Math.abs(e.deltaY) < 1) return;
+    lastWheelAt = now;
+    const me = latestWorld.players?.find((p) => p.id === myId);
+    if (!me?.slots?.length) return;
+    const n = me.slots.length;
+    const next = (me.activeSlot + (e.deltaY > 0 ? 1 : -1) + n) % n;
+    net.send(MSG.SELECT_SLOT, { slot: next });
+  },
+  { passive: true }
+);
 
 window.addEventListener('keyup', (e) => {
   controller.keys.delete(e.code);
@@ -1297,6 +1394,7 @@ function updateHud(me) {
   }
 
   document.getElementById('rat-overlay').classList.toggle('hidden', !me.isRat);
+  renderFatesPanel(latestWorld.fates || [], latestWorld.players || []);
 
   const invOv = document.getElementById('invert-overlay');
   const isInv = me.alive && (me.invertSec || 0) > 0;
@@ -1480,18 +1578,30 @@ function animate(now) {
 
   sound.updateListener(controller.pos, controller.yaw);
 
+  // Fates on myself: rainbow flashlight and a waddling camera.
+  const myFx = fatesFx(myId);
+  if (myFx.disco) controller.flashlight.color.setHSL((now * 0.0004) % 1, 1, 0.62);
+  else controller.flashlight.color.setHex(0xfff1cf);
+  controller.camera.rotation.z = myFx.duckwalk ? Math.sin(now * 0.012) * 0.045 : 0;
+
   // Sync remote players
   const remotePlayers = (latestWorld.players || []).filter((p) => p.id !== myId);
   const seenRemote = new Set();
   for (const rp of remotePlayers) {
     seenRemote.add(rp.id);
     let av = remoteAvatars.get(rp.id);
+    // Colour or hat changed (spells, clone shift): rebuild the figure.
+    if (av && (av.userData.colorId !== rp.color || av.userData.hatId !== rp.hat)) {
+      scene.remove(av);
+      remoteAvatars.delete(rp.id);
+      av = null;
+    }
     if (!av) {
       av = createPlayerAvatar(rp);
       scene.add(av);
       remoteAvatars.set(rp.id, av);
     }
-    updatePlayerAvatar(av, rp, dt);
+    updatePlayerAvatar(av, rp, dt, fatesFx(rp.id));
   }
   for (const [id, av] of remoteAvatars.entries()) {
     if (!seenRemote.has(id)) {

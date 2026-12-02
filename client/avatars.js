@@ -78,7 +78,7 @@ function buildRat(name) {
   grp.add(tag);
 
   grp.visible = false;
-  return { grp, mouth, tail, hit };
+  return { grp, mouth, tail, hit, tag };
 }
 
 function buildHatMesh(hatId) {
@@ -226,13 +226,17 @@ export function createPlayerAvatar(playerData) {
     colorId: playerData.color,
     walkPhase: 0,
     humanParts: [torso, leftLeg, rightLeg, headGroup, arm, nametag],
+    nametag,
     rat,
   };
 
   return root;
 }
 
-export function updatePlayerAvatar(avatar, state, dt) {
+const FLASH_DEFAULT = new THREE.Color(0xfff0cc);
+
+// fx: fates on this player from the world state (bighead, disco, duckwalk, hideName).
+export function updatePlayerAvatar(avatar, state, dt, fx = {}) {
   avatar.position.lerp(new THREE.Vector3(state.x, state.y, state.z), Math.min(1, dt * 14));
   avatar.rotation.y = state.yaw;
 
@@ -248,6 +252,21 @@ export function updatePlayerAvatar(avatar, state, dt) {
   avatar.scale.x += (size - avatar.scale.x) * k;
   avatar.scale.z += (size - avatar.scale.z) * k;
   avatar.scale.y += (targetScaleY - avatar.scale.y) * Math.min(1, dt * 12);
+
+  // Fates: big head, disco flashlight, waddling, hidden name tags (clone shift).
+  const headTarget = fx.bighead ? 2.3 : 1;
+  const hs = ud.headGroup.scale.x + (headTarget - ud.headGroup.scale.x) * Math.min(1, dt * 6);
+  ud.headGroup.scale.setScalar(hs);
+  if (fx.disco) ud.flashSpot.color.setHSL((performance.now() * 0.0004 + ud.walkPhase * 0.01) % 1, 1, 0.6);
+  else ud.flashSpot.color.copy(FLASH_DEFAULT);
+  const movingNow = Math.hypot(avatar.position.x - state.x, avatar.position.z - state.z) > 0.02;
+  avatar.rotation.z = fx.duckwalk ? Math.sin(performance.now() * 0.012) * (movingNow ? 0.28 : 0.12) : 0;
+  if (fx.hideName) {
+    ud.nametag.visible = false;
+    ud.rat.tag.visible = false;
+  } else {
+    ud.rat.tag.visible = true;
+  }
 
   if (isRat) {
     ud.flashSpot.visible = false;

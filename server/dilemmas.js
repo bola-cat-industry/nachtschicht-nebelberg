@@ -1,10 +1,13 @@
-import { PLAYER_COLORS, PLAYER_HATS } from '../shared/constants.js';
-import { DOORWAYS, getRoomAt } from '../shared/mapData.js';
+// Fate questions (dilemmas): rare, silly choices for one player. Most answers
+// start a long, harmless "fate" (see fates.js) for the chooser or for everyone,
+// and everybody sees who chose it.
+import { DOORWAYS } from '../shared/mapData.js';
 import { MSG } from '../shared/protocol.js';
+import { FATE_INFO, addFate } from './fates.js';
 
-function pick(arr) {
-  return arr[Math.floor(Math.random() * arr.length)];
-}
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const sec = (min, max) => Math.round(min + Math.random() * (max - min));
+const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} Min.`;
 
 export const DILEMMAS = [
   {
@@ -14,16 +17,15 @@ export const DILEMMAS = [
     prompt: 'In einem verstaubten Wäschekorb liegt ein unfassbar hässliches, schielendes Baby. Es grunzt dich hoffnungsvoll an. Was tust du?',
     timeoutSec: 20,
     options: [
-      { id: 'save', label: 'Baby retten (kostet dauerhaft 1 Inventar-Slot!)' },
-      { id: 'abandon', label: 'Opfern / liegen lassen' },
+      { id: 'save', label: 'Baby retten (belegt dauerhaft 1 Inventar-Platz)' },
+      { id: 'abandon', label: 'Liegen lassen' },
     ],
   },
   {
     id: 'nutella_butter',
     portrait: 'nutella',
     title: 'GLAUBENSFRAGE DES FRÜHSTÜCKS-GEISTS',
-    prompt: 'Der Geist des Frühstücks-Kochs friert deine Gedanken ein: NUTELLA-BROT — MIT ODER OHNE BUTTER?!',
-    timeoutSec: 18,
+    prompt: 'Der Geist des Frühstücks-Kochs friert deine Gedanken ein: NUTELLA-BROT, MIT ODER OHNE BUTTER?!',
     options: [
       { id: 'mit', label: 'MIT Butter' },
       { id: 'ohne', label: 'OHNE Butter' },
@@ -33,10 +35,9 @@ export const DILEMMAS = [
     id: 'pizza_hawaii',
     portrait: 'pizza',
     title: 'KULINARISCHES VERHÖR',
-    prompt: 'Eine noch warme Pizza Hawaii steht dampfend auf einem Tablett im Gang. Isst du ein Stück?',
-    timeoutSec: 18,
+    prompt: 'Eine noch warme Pizza Hawaii dampft auf einem Tablett im Gang. Isst du ein Stück?',
     options: [
-      { id: 'eat', label: 'Ja, her damit! (Ananas-Power)' },
+      { id: 'eat', label: 'Her damit, Ananas-Power!' },
       { id: 'refuse', label: 'Niemals! Ananas gehört nicht auf Pizza!' },
     ],
   },
@@ -44,8 +45,7 @@ export const DILEMMAS = [
     id: 'red_button',
     portrait: 'button',
     title: 'DER VERBOTENE KNOPF',
-    prompt: 'Ein riesiger roter Knopf blinkt vor dir mit einem Schild: „NICHT DRÜCKEN! (Definitiv KEINE 100 Gold dahinter)“',
-    timeoutSec: 18,
+    prompt: 'Ein riesiger roter Knopf blinkt vor dir. Auf dem Schild steht: „NICHT DRÜCKEN! (Definitiv KEINE 100 Gold dahinter)“',
     options: [
       { id: 'press', label: 'Trotzdem drücken!' },
       { id: 'ignore', label: 'Vernünftig bleiben' },
@@ -55,10 +55,9 @@ export const DILEMMAS = [
     id: 'devil_betray',
     portrait: 'devil',
     title: 'PAKT DES DIREKTORS',
-    prompt: 'Eine Stimme flüstert: „Nimm +80 Gold & volle HP — dafür verfluche ich einen zufälligen Kollegen!“',
-    timeoutSec: 18,
+    prompt: 'Eine Stimme flüstert: „Nimm 80 Gold und eine Waffe. Dafür hetze ich ein bisschen Monster auf einen deiner Kollegen.“',
     options: [
-      { id: 'betray', label: 'Deal annehmen (Freund verfluchen!)' },
+      { id: 'betray', label: 'Deal! (jemand anderes wird zum Monster-Magneten)' },
       { id: 'loyal', label: 'Niemals! Team geht vor!' },
     ],
   },
@@ -66,8 +65,7 @@ export const DILEMMAS = [
     id: 'toilet_paper',
     portrait: 'tp',
     title: 'VERHÖR DES HAUSMEISTERS',
-    prompt: 'Der Geist des Hausmeisters fragt dich streng mit erhobenem Besen: Wie hängt man Klopapier richtig auf?!',
-    timeoutSec: 18,
+    prompt: 'Der Geist des Hausmeisters fragt streng mit erhobenem Besen: Wie hängt man Klopapier richtig auf?!',
     options: [
       { id: 'front', label: 'Nach VORNE abrollend' },
       { id: 'back', label: 'Nach HINTEN zur Wand' },
@@ -77,8 +75,7 @@ export const DILEMMAS = [
     id: 'mystery_soup',
     portrait: 'soup',
     title: 'SUPPE DES TAGES',
-    prompt: 'Ein Kessel dampfender, verdächtig neongrüner „Suppe des Tages“ blubbert vor dir.',
-    timeoutSec: 18,
+    prompt: 'Ein Kessel verdächtig neongrüner „Suppe des Tages“ blubbert vor dir.',
     options: [
       { id: 'drink', label: 'Mutig probieren!' },
       { id: 'skip', label: 'Lieber nicht…' },
@@ -88,8 +85,7 @@ export const DILEMMAS = [
     id: 'vain_mirror',
     portrait: 'mirror',
     title: 'DER EITLE SPIEGEL',
-    prompt: 'Ein flüsternder Wandspiegel fragt: „Spieglein, Spieglein — wer ist das furchterregendste Wesen im Hotel?“',
-    timeoutSec: 18,
+    prompt: 'Ein flüsternder Wandspiegel fragt: „Spieglein, Spieglein, wer ist das furchterregendste Wesen im Hotel?“',
     options: [
       { id: 'me', label: 'Ganz klar ICH!' },
       { id: 'mirror', label: 'Natürlich der große Direktor!' },
@@ -99,10 +95,9 @@ export const DILEMMAS = [
     id: 'ghost_coinflip',
     portrait: 'coin',
     title: 'GEISTER-WETTE',
-    prompt: 'Ein Poltergeist wirft eine glühende Münze in die Luft: „Wetten? Alles für die Crew oder reines Chaos!“',
-    timeoutSec: 18,
+    prompt: 'Ein Poltergeist wirft eine glühende Münze: „Wetten? Kopf: Geld und Heilung für alle. Zahl: Ihr werdet alle ganz klein.“',
     options: [
-      { id: 'bet', label: 'Münze werfen! (50/50 Risiko)' },
+      { id: 'bet', label: 'Münze werfen!' },
       { id: 'pass', label: 'Kein Glücksspiel im Dienst' },
     ],
   },
@@ -110,11 +105,50 @@ export const DILEMMAS = [
     id: 'socks_sandals',
     portrait: 'sandals',
     title: 'DIE MODE-POLIZEI',
-    prompt: 'Aus den Schatten erscheint das uralte Stil-Tribunal: „Weiße Tennissocken in Sandalen — genial oder Verbrechen?“',
-    timeoutSec: 18,
+    prompt: 'Das uralte Stil-Tribunal erscheint: „Weiße Tennissocken in Sandalen: genial oder Verbrechen?“',
     options: [
       { id: 'yes', label: 'Absolut legendär!' },
       { id: 'no', label: 'Reines Mode-Verbrechen!' },
+    ],
+  },
+  {
+    id: 'karaoke',
+    portrait: 'mic',
+    title: 'DER GEISTER-DJ',
+    prompt: 'Ein durchsichtiger DJ hält dir ein Mikrofon hin: „Was läuft heute Nacht im Hotel? Schlager oder Heavy Metal?“',
+    options: [
+      { id: 'schlager', label: 'Schlager!' },
+      { id: 'metal', label: 'Heavy Metal!' },
+    ],
+  },
+  {
+    id: 'cats_dogs',
+    portrait: 'cat',
+    title: 'DIE MITTERNACHTSKATZE',
+    prompt: 'Eine schwarze Katze mit glühenden Augen versperrt den Weg und faucht: „Katzen oder Hunde?“',
+    options: [
+      { id: 'cats', label: 'Katzen, natürlich' },
+      { id: 'dogs', label: 'Hunde!' },
+    ],
+  },
+  {
+    id: 'shower',
+    portrait: 'shower',
+    title: 'DER GEIST DER HOTELDUSCHE',
+    prompt: 'Aus dem Abfluss blubbert eine Stimme: „Ehrliche Antwort: Duschst du morgens oder abends?“',
+    options: [
+      { id: 'morning', label: 'Morgens, wie ein Mensch' },
+      { id: 'evening', label: 'Abends, wie ein Genießer' },
+    ],
+  },
+  {
+    id: 'conga',
+    portrait: 'conga',
+    title: 'DIE GEISTER-POLONAISE',
+    prompt: 'Eine Polonaise aus durchsichtigen Hotelgästen tanzt durch den Flur und winkt dir zu. Machst du mit?',
+    options: [
+      { id: 'join', label: 'Na klar, Hände auf die Schultern!' },
+      { id: 'decline', label: 'Ich habe Dienst.' },
     ],
   },
 ];
@@ -125,337 +159,316 @@ function giveLivingTeam(room, fn) {
   }
 }
 
+function otherAlive(room, p) {
+  return [...room.players.values()].filter((o) => o.id !== p.id && o.alive && !o.disconnected);
+}
+
+function addCoins(pl, n) {
+  pl.coins += n;
+  pl.stats.coinsEarned += n;
+}
+
+// Starts a fate for everyone (targets = null) or the given people, returns its length.
+function fate(room, kind, p, targets, min, max) {
+  const s = sec(min, max);
+  addFate(room, kind, p, targets ? targets.map((t) => t.id) : null, s);
+  return s;
+}
+
+function holdBaby(room, p) {
+  let slot = p.slots.findIndex((s) => s === null);
+  if (slot === -1) {
+    slot = p.slots.length - 1;
+    for (let i = p.slots.length - 1; i >= 0; i--) {
+      if (p.slots[i]?.itemId !== 'ugly_baby') {
+        slot = i;
+        break;
+      }
+    }
+    const dropped = p.slots[slot];
+    if (dropped) {
+      room.droppedItems.push({
+        id: `drop_${room.dropSeq++}`,
+        itemId: dropped.itemId,
+        battery: dropped.battery ?? 100,
+        charges: dropped.charges ?? 1,
+        ammo: dropped.ammo ?? null,
+        reserve: dropped.reserve ?? null,
+        pages: dropped.pages,
+        x: p.x,
+        y: p.y + 0.15,
+        z: p.z,
+      });
+    }
+  }
+  p.slots[slot] = room.makeSlot('ugly_baby');
+}
+
 export function resolveDilemma(room, p, dilemmaId, choiceId) {
   const d = DILEMMAS.find((x) => x.id === dilemmaId);
   if (!d) return;
   const opt = d.options.find((o) => o.id === choiceId) || d.options[d.options.length - 1];
-  const chosenId = opt.id;
-
+  const n = p.name;
   let outcomeText = '';
   let severity = 'chaos';
+  let chaosForOthers = false;
 
-  switch (d.id) {
-    case 'ugly_baby': {
-      if (chosenId === 'save') {
-        // Free a slot if full (drop item in last non-baby slot)
-        let targetSlot = p.slots.findIndex((s) => s === null);
-        if (targetSlot === -1) {
-          for (let i = p.slots.length - 1; i >= 0; i--) {
-            if (p.slots[i]?.itemId !== 'ugly_baby') {
-              targetSlot = i;
-              break;
-            }
-          }
-          if (targetSlot === -1) targetSlot = 3;
-          const dropped = p.slots[targetSlot];
-          if (dropped) {
-            room.droppedItems.push({
-              id: `drop_${room.dropSeq++}`,
-              itemId: dropped.itemId,
-              battery: dropped.battery ?? 100,
-              charges: dropped.charges ?? 1,
-              ammo: dropped.ammo ?? null,
-              reserve: dropped.reserve ?? null,
-              x: p.x,
-              y: p.y + 0.15,
-              z: p.z,
-            });
-            p.slots[targetSlot] = null;
-          }
-        }
-        p.slots[targetSlot] = room.makeSlot('ugly_baby');
-        p.stats.babiesSaved = (p.stats.babiesSaved || 0) + 1;
-        giveLivingTeam(room, (pl) => {
-          pl.coins += 60;
-          pl.stats.coinsEarned += 60;
-          pl.hp = Math.min(100, pl.hp + 20);
-        });
-        room.awardScore(p, 400, true);
-        room.broadcastSound('rescue_fanfare', p.x, p.y, p.z, 22);
-        severity = 'good';
-        outcomeText = `${p.name} rettet das hässliche Baby und opfert 1 Slot! +60 Gold & +20 HP fürs Team!`;
-      } else {
-        p.stats.dilemmasBad = (p.stats.dilemmasBad || 0) + 1;
-        room.globalBlackoutTimer = Math.max(room.globalBlackoutTimer, 14);
-        giveLivingTeam(room, (pl) => {
-          pl.hp = Math.max(10, pl.hp - 25);
-          pl.sanity = Math.max(5, pl.sanity - 25);
-        });
-        room.entities.spawnRunnerNear({ x: p.x, y: p.y, z: p.z });
-        room.entities.spawnRunnerNear({ x: p.x, y: p.y, z: p.z });
-        room.broadcastSound('baby_cry', p.x, p.y, p.z, 30);
-        room.broadcastSound('jumpscare', p.x, p.y, p.z, 26);
-        room.broadcastBMovie('BABY-GEIST', 'DU HERZLOSES MONSTER! DER FLUCH TRIFFT ALLE!', 1.5, 0.9);
-        severity = 'bad';
-        outcomeText = `${p.name} lässt das Baby im Stich! FLUCH AUF ALLE: Stromausfall, -25 HP/-25 Nerven & 2 Kreischer!`;
-      }
+  switch (`${d.id}:${opt.id}`) {
+    case 'ugly_baby:save': {
+      holdBaby(room, p);
+      p.stats.babiesSaved = (p.stats.babiesSaved || 0) + 1;
+      giveLivingTeam(room, (pl) => {
+        addCoins(pl, 60);
+        pl.hp = Math.min(100, pl.hp + 20);
+      });
+      room.awardScore(p, 400, true);
+      room.broadcastSound('rescue_fanfare', p.x, p.y, p.z, 22);
+      severity = 'good';
+      outcomeText = `${n} rettet das hässliche Baby! +60 Gold und +20 HP für alle.`;
+      break;
+    }
+    case 'ugly_baby:abandon': {
+      const s = fate(room, 'bighead', p, [p], 150, 210);
+      fate(room, 'squeaky', p, [p], 150, 210);
+      room.broadcastSound('baby_cry', p.x, p.y, p.z, 30);
+      outcomeText = `${n} lässt das Baby liegen. Der Baby-Geist markiert ${n} mit Riesenkopf und Quietschschuhen, damit alle es sehen (${fmt(s)}).`;
       break;
     }
 
-    case 'nutella_butter': {
-      if (chosenId === 'mit') {
-        p.coins += 45;
-        p.stats.coinsEarned += 45;
-        p.hp = Math.min(100, p.hp + 25);
-        p.sanity = Math.min(100, p.sanity + 25);
-        room.spawnDroppedItem(pick(['medkit', 'tea']), p.x, p.y + 0.25, p.z);
-        room.awardScore(p, 300, true);
-        room.broadcastSound('rescue_fanfare', p.x, p.y, p.z, 18);
-        severity = 'good';
-        outcomeText = 'EINZIG RICHTIGE WAHL! +45 Gold, Heilung & Vorrat für den Kenner!';
-      } else {
-        p.blindTimer = Math.max(p.blindTimer || 0, 45);
-        p.hp = Math.max(10, p.hp - 20);
-        p.stats.dilemmasBad = (p.stats.dilemmasBad || 0) + 1;
-        for (const pl of room.players.values()) {
-          if (pl.id !== p.id && pl.alive && !pl.disconnected) {
-            pl.hp = Math.max(15, pl.hp - 8);
-            pl.sanity = Math.max(10, pl.sanity - 15);
-          }
-        }
-        room.globalBlackoutTimer = Math.max(room.globalBlackoutTimer, 6);
-        room.broadcastSound('jumpscare', p.x, p.y, p.z, 26);
-        room.broadcastBMovie('FRÜHSTÜCKS-GEIST', 'NUTELLA OHNE BUTTER?! UNVERZEIHLICH! DU VERLIERST DEIN AUGENLICHT!', 0.7, 0.9);
-        severity = 'bad';
-        outcomeText = `${p.name} wählt OHNE BUTTER — 45s STOCKBLIND & -20 HP (Crew bekommt -15 Nerven)!`;
-      }
+    case 'nutella_butter:mit': {
+      addCoins(p, 45);
+      p.hp = Math.min(100, p.hp + 25);
+      const s = fate(room, 'bighead', p, null, 140, 180);
+      room.broadcastSound('rescue_fanfare', p.x, p.y, p.z, 18);
+      severity = 'good';
+      chaosForOthers = true;
+      outcomeText = `${n} sagt MIT Butter! +45 Gold für ${n}, und vor Freude bekommen ALLE Riesenköpfe (${fmt(s)}).`;
+      break;
+    }
+    case 'nutella_butter:ohne': {
+      const s = fate(room, 'squeaky', p, [p], 140, 180);
+      outcomeText = `${n} sagt OHNE Butter. Der Frühstücks-Geist ist beleidigt: ${n} quietscht bei jedem Schritt (${fmt(s)}).`;
       break;
     }
 
-    case 'pizza_hawaii': {
-      if (chosenId === 'eat') {
-        if (Math.random() < 0.5) {
-          giveLivingTeam(room, (pl) => {
-            pl.hp = Math.min(100, pl.hp + 35);
-            pl.sanity = Math.min(100, pl.sanity + 20);
-          });
-          room.broadcastSound('rescue_fanfare', p.x, p.y, p.z, 18);
-          severity = 'good';
-          outcomeText = 'Überraschend köstlich! +35 HP & +20 Nerven für das ganze Team!';
-        } else {
-          p.invertTimer = Math.max(p.invertTimer || 0, 25);
-          p.screamTimer = Math.max(p.screamTimer || 0, 20);
-          p.stats.dilemmasBad = (p.stats.dilemmasBad || 0) + 1;
-          room.broadcastSound('jumpscare', p.x, p.y, p.z, 20);
-          severity = 'bad';
-          outcomeText = 'Verdorbene Ananas!! Steuerung invertiert (25s) & Schluckauf-Geschrei!';
-        }
-      } else {
-        p.coins += 30;
-        p.stats.coinsEarned += 30;
-        for (const dDoor of DOORWAYS) {
-          if (dDoor.type === 'door' && !room.doorsState[dDoor.id]?.locked && Math.random() < 0.3) {
-            room.doorsState[dDoor.id].open = false;
-          }
-        }
-        giveLivingTeam(room, (pl) => {
-          pl.sanity = Math.max(10, pl.sanity - 10);
-        });
-        room.broadcastSound('door_slam', p.x, p.y, p.z, 24);
-        severity = 'chaos';
-        outcomeText = 'Italienischer Pizza-Geist nickt (+30 Gold), knallt aber vor Wut Türen zu (-10 Nerven für alle)!';
-      }
+    case 'pizza_hawaii:eat': {
+      const s = fate(room, 'disco', p, null, 150, 200);
+      p.hp = Math.min(100, p.hp + 20);
+      chaosForOthers = true;
+      outcomeText = `${n} isst Pizza Hawaii! Ananas-Party: Disco-Taschenlampen für ALLE (${fmt(s)}).`;
+      break;
+    }
+    case 'pizza_hawaii:refuse': {
+      const s = fate(room, 'tiny', p, [p], 100, 140);
+      addCoins(p, 30);
+      outcomeText = `${n} verweigert die Pizza. Der Pizza-Geist schrumpft ${n} zum Gartenzwerg (${fmt(s)}), lässt aber 30 Gold da.`;
       break;
     }
 
-    case 'red_button': {
-      if (chosenId === 'press') {
-        p.coins += 100;
-        p.stats.coinsEarned += 100;
-        p.stats.dilemmasBad = (p.stats.dilemmasBad || 0) + 1;
-        if (Math.random() < 0.5) {
-          room.startPinkNightmare(32);
-          severity = 'chaos';
-          outcomeText = '+100 Gold abgestaubt — ABER der Knopf startet den ROSA ALBTRAUM!';
-        } else {
-          room.alarmTimer = Math.max(room.alarmTimer, 15);
-          room.entities.spawnRunnerNear({ x: p.x, y: p.y, z: p.z });
-          room.broadcastSound('alarm_siren', p.x, p.y, p.z, 30);
-          severity = 'bad';
-          outcomeText = '+100 Gold kassiert — dafür heult der Haus-Alarm & ein Kreischer jagt euch!';
-        }
-      } else {
-        giveLivingTeam(room, (pl) => {
-          pl.sanity = Math.min(100, pl.sanity + 20);
-        });
-        room.awardScore(p, 150, false);
-        room.broadcastSound('quest_done', 0, 0, 0, 100);
-        severity = 'good';
-        outcomeText = 'Vernünftig geblieben! +20 Nerven fürs gesamte Team & +150 Punkte!';
-      }
+    case 'red_button:press': {
+      addCoins(p, 100);
+      const kind = pick(['bighead', 'disco', 'duckwalk', 'clones', 'tiny']);
+      const s = fate(room, kind, p, null, 120, 180);
+      chaosForOthers = true;
+      room.broadcastSound('alarm_siren', p.x, p.y, p.z, 30);
+      outcomeText = `${n} drückt den Knopf: +100 Gold für ${n} und für ALLE: ${FATE_INFO[kind].label} (${fmt(s)})!`;
+      break;
+    }
+    case 'red_button:ignore': {
+      giveLivingTeam(room, (pl) => (pl.sanity = Math.min(100, pl.sanity + 20)));
+      room.awardScore(p, 150, false);
+      severity = 'good';
+      outcomeText = `${n} bleibt vernünftig. +20 Nerven für alle.`;
       break;
     }
 
-    case 'devil_betray': {
-      if (chosenId === 'betray') {
+    case 'devil_betray:betray': {
+      addCoins(p, 80);
+      room.spawnDroppedItem(pick(['shotgun', 'medkit']), p.x, p.y + 0.25, p.z);
+      const victim = pick(otherAlive(room, p)) || p;
+      const s = fate(room, 'magnet', p, [victim], 75, 100);
+      chaosForOthers = victim !== p;
+      severity = 'bad';
+      outcomeText = `VERRAT! ${n} kassiert 80 Gold und eine Waffe. Dafür ist ${victim.name} jetzt Monster-Magnet (${fmt(s)}).`;
+      break;
+    }
+    case 'devil_betray:loyal': {
+      giveLivingTeam(room, (pl) => {
+        addCoins(pl, 30);
+        pl.sanity = Math.min(100, pl.sanity + 20);
+      });
+      severity = 'good';
+      outcomeText = `${n} lehnt den Pakt ab: +30 Gold und +20 Nerven für alle!`;
+      break;
+    }
+
+    case 'toilet_paper:front': {
+      giveLivingTeam(room, (pl) => {
+        addCoins(pl, 20);
+        for (const s of pl.slots) if (s) s.battery = 100;
+      });
+      room.broadcastSound('quest_done', 0, 0, 0, 100);
+      severity = 'good';
+      outcomeText = `${n} weiß, wie Klopapier hängt. Alle Akkus voll und +20 Gold für jeden.`;
+      break;
+    }
+    case 'toilet_paper:back': {
+      const s = fate(room, 'clones', p, null, 80, 110);
+      chaosForOthers = true;
+      outcomeText = `${n} sagt NACH HINTEN. Der Hausmeister ist so verwirrt, dass jetzt ALLE gleich aussehen. Keine Namensschilder (${fmt(s)})!`;
+      break;
+    }
+
+    case 'mystery_soup:drink': {
+      if (Math.random() < 0.5) {
         p.hp = 100;
-        p.coins += 80;
-        p.stats.coinsEarned += 80;
-        p.stats.dilemmasBad = (p.stats.dilemmasBad || 0) + 1;
-        room.spawnDroppedItem(pick(['shotgun', 'medkit']), p.x, p.y + 0.25, p.z);
-        const others = [...room.players.values()].filter((o) => o.id !== p.id && o.alive && !o.disconnected);
-        const victim = others.length > 0 ? pick(others) : p;
-        victim.invertTimer = Math.max(victim.invertTimer || 0, 22);
-        victim.sanity = Math.max(5, victim.sanity - 20);
-        const vRoom = getRoomAt(victim.x, victim.y, victim.z);
-        if (vRoom && vRoom.id !== 'lobby') room.tripRoomPower(vRoom.id, 14);
-        room.broadcastSound('jumpscare', victim.x, victim.y, victim.z, 22);
-        severity = 'bad';
-        outcomeText = `VERRAT! ${p.name} kassiert +80 Gold & Waffe — dafür wird ${victim.name} 22s verflucht (Steuerung invertiert + Dunkelheit)!`;
+        p.speedBoostTimer = Math.max(p.speedBoostTimer || 0, 22);
+        severity = 'good';
+        outcomeText = `${n} trinkt die Suppe: volle HP und 22 Sekunden Turbo-Beine!`;
       } else {
+        const s = fate(room, 'giant', p, [p], 100, 140);
+        outcomeText = `${n} trinkt die Suppe und wächst zum Riesen (${fmt(s)}).`;
+      }
+      break;
+    }
+    case 'mystery_soup:skip': {
+      for (let i = 0; i < 2; i++) {
+        room.oilPuddles.push({ id: `oil_${room.oilSeq++}`, x: p.x + (Math.random() - 0.5) * 2.4, y: p.y + 0.03, z: p.z + (Math.random() - 0.5) * 2.4, ttl: 28 });
+      }
+      room.broadcastSound('splash', p.x, p.y, p.z, 12);
+      outcomeText = `${n} lässt die Suppe stehen. Der Koch kippt sie beleidigt auf den Boden. Vorsicht, rutschig!`;
+      break;
+    }
+
+    case 'vain_mirror:me': {
+      const s = fate(room, 'giant', p, [p], 110, 150);
+      fate(room, 'bighead', p, [p], 110, 150);
+      room.broadcastSound('clown_horn', p.x, p.y, p.z, 22);
+      outcomeText = `${n} hält sich für das Furchterregendste im Hotel. Der Spiegel macht ${n} riesig, mit Riesenkopf (${fmt(s)}).`;
+      break;
+    }
+    case 'vain_mirror:mirror': {
+      addCoins(p, 35);
+      room.entities.stunNear(p.x, p.y, p.z, 14, 6.0);
+      severity = 'good';
+      outcomeText = `${n} schmeichelt dem Direktor: +35 Gold, und Monster in der Nähe erstarren kurz.`;
+      break;
+    }
+
+    case 'ghost_coinflip:bet': {
+      if (Math.random() < 0.5) {
         giveLivingTeam(room, (pl) => {
-          pl.coins += 30;
-          pl.stats.coinsEarned += 30;
-          pl.sanity = Math.min(100, pl.sanity + 20);
+          addCoins(pl, 60);
+          pl.hp = Math.min(100, pl.hp + 30);
         });
-        room.broadcastSound('rescue_fanfare', p.x, p.y, p.z, 18);
+        room.broadcastSound('rescue_fanfare', p.x, p.y, p.z, 20);
         severity = 'good';
-        outcomeText = `Team-Ehre! ${p.name} lehnt den Pakt ab: +30 Gold & +20 Nerven für ALLE!`;
+        outcomeText = `${n} wettet: KOPF! +60 Gold und +30 HP für alle.`;
+      } else {
+        const s = fate(room, 'tiny', p, null, 100, 140);
+        chaosForOthers = true;
+        outcomeText = `${n} wettet: ZAHL! Alle werden zu Gartenzwergen (${fmt(s)}).`;
       }
       break;
     }
-
-    case 'toilet_paper': {
-      if (chosenId === 'front') {
-        giveLivingTeam(room, (pl) => {
-          pl.coins += 20;
-          pl.stats.coinsEarned += 20;
-          for (const s of pl.slots) if (s) s.battery = 100;
-        });
-        room.broadcastSound('quest_done', 0, 0, 0, 100);
-        severity = 'good';
-        outcomeText = 'Einzig zivilisierte Antwort! Alle Akkus auf 100% & +20 Gold für jeden!';
-      } else {
-        p.invertTimer = Math.max(p.invertTimer || 0, 20);
-        p.hp = Math.max(15, p.hp - 15);
-        p.stats.dilemmasBad = (p.stats.dilemmasBad || 0) + 1;
-        for (const pl of room.players.values()) {
-          if (pl.id !== p.id && pl.alive && !pl.disconnected) {
-            pl.sanity = Math.max(10, pl.sanity - 10);
-          }
-        }
-        for (const dDoor of DOORWAYS) {
-          if (dDoor.type === 'door' && !room.doorsState[dDoor.id]?.locked && Math.random() < 0.4) {
-            room.doorsState[dDoor.id].open = Math.random() < 0.5;
-          }
-        }
-        room.broadcastSound('door_slam', p.x, p.y, p.z, 26);
-        severity = 'bad';
-        outcomeText = `BARBAREI! ${p.name} wird für 20s komplett verwirrt (-15 HP, Steuerung invertiert) & Türen knallen!`;
-      }
+    case 'ghost_coinflip:pass': {
+      room.awardScore(p, 200, false);
+      p.stamina = 100;
+      severity = 'good';
+      outcomeText = `${n} wettet nicht. +200 Punkte und volle Ausdauer.`;
       break;
     }
 
-    case 'mystery_soup': {
-      if (chosenId === 'drink') {
-        if (Math.random() < 0.5) {
-          p.hp = 100;
-          p.speedBoostTimer = Math.max(p.speedBoostTimer || 0, 22);
-          room.broadcastSound('spell_good', p.x, p.y, p.z, 16);
-          severity = 'good';
-          outcomeText = 'Radioaktiver Zaubertrank! Volle HP & 22s Turbo-Beine!';
-        } else {
-          p.slowTimer = Math.max(p.slowTimer || 0, 25);
-          p.blindTimer = Math.max(p.blindTimer || 0, 14);
-          p.stats.dilemmasBad = (p.stats.dilemmasBad || 0) + 1;
-          room.broadcastSound('jumpscare', p.x, p.y, p.z, 18);
-          severity = 'bad';
-          outcomeText = 'SCHLECHTE IDEE! 14s Blindheit & 25s Blei-Beine!';
-        }
-      } else {
-        for (let i = 0; i < 2; i++) {
-          room.oilPuddles.push({
-            id: `oil_${room.oilSeq++}`,
-            x: p.x + (Math.random() - 0.5) * 2.4,
-            y: p.y + 0.03,
-            z: p.z + (Math.random() - 0.5) * 2.4,
-            ttl: 28,
-          });
-        }
-        p.sanity = Math.min(100, p.sanity + 10);
-        room.broadcastSound('splash', p.x, p.y, p.z, 12);
-        severity = 'chaos';
-        outcomeText = 'Der Suppenkoch ist beleidigt und schüttet Öllachen um dich aus (+10 Nerven)!';
-      }
+    case 'socks_sandals:yes': {
+      const s = fate(room, 'duckwalk', p, null, 140, 180);
+      chaosForOthers = true;
+      outcomeText = `${n} findet Socken in Sandalen legendär. Ab jetzt watscheln ALLE (${fmt(s)}).`;
+      break;
+    }
+    case 'socks_sandals:no': {
+      const s = fate(room, 'squeaky', p, [p], 120, 160);
+      addCoins(p, 35);
+      outcomeText = `${n} nennt es Mode-Verbrechen. Das Tribunal schenkt ${n} 35 Gold und Quietschschuhe (${fmt(s)}).`;
       break;
     }
 
-    case 'vain_mirror': {
-      if (chosenId === 'me') {
-        p.hat = pick(PLAYER_HATS).id;
-        p.color = pick(PLAYER_COLORS).id;
-        p.screamTimer = Math.max(p.screamTimer || 0, 25);
-        p.stats.dilemmasBad = (p.stats.dilemmasBad || 0) + 1;
-        room.broadcastSound('clown_horn', p.x, p.y, p.z, 22);
-        severity = 'chaos';
-        outcomeText = 'Hochmut! Neuer Peinlich-Look & 25s unkontrolliertes Quietschen lockt Monster an!';
-      } else {
-        p.coins += 35;
-        p.stats.coinsEarned += 35;
-        room.entities.stunNear(p.x, p.y, p.z, 14, 6.0);
-        room.broadcastSound('spell_good', p.x, p.y, p.z, 16);
-        severity = 'good';
-        outcomeText = 'Geschmeichelt! +35 Gold & nahe Monster für 6s eingefroren!';
-      }
+    case 'karaoke:schlager': {
+      const s = fate(room, 'disco', p, null, 120, 160);
+      fate(room, 'duckwalk', p, null, 120, 160);
+      chaosForOthers = true;
+      outcomeText = `${n} wählt Schlager! Disco-Lampen und Watschelgang für ALLE (${fmt(s)}).`;
+      break;
+    }
+    case 'karaoke:metal': {
+      const s = fate(room, 'bighead', p, null, 140, 180);
+      chaosForOthers = true;
+      outcomeText = `${n} wählt Heavy Metal! Vom Headbangen bekommen ALLE Riesenköpfe (${fmt(s)}).`;
       break;
     }
 
-    case 'ghost_coinflip': {
-      if (chosenId === 'bet') {
-        if (Math.random() < 0.5) {
-          giveLivingTeam(room, (pl) => {
-            pl.coins += 60;
-            pl.stats.coinsEarned += 60;
-            pl.hp = Math.min(100, pl.hp + 30);
-          });
-          room.broadcastSound('rescue_fanfare', p.x, p.y, p.z, 20);
-          severity = 'good';
-          outcomeText = 'KOPF GEWINNT! +60 Gold & +30 HP für das gesamte Team!';
-        } else {
-          p.stats.dilemmasBad = (p.stats.dilemmasBad || 0) + 1;
-          room.entities.spawnDaemonNear({ x: p.x, y: p.y, z: p.z });
-          room.broadcastSound('jumpscare', p.x, p.y, p.z, 24);
-          severity = 'bad';
-          outcomeText = 'ZAHL VERLIERT!! Ein Höllen-Dämon erscheint im Hotel!!';
+    case 'cats_dogs:cats': {
+      addCoins(p, 50);
+      room.entities.stunNear(p.x, p.y, p.z, 10, 4.0);
+      severity = 'good';
+      outcomeText = `${n} mag Katzen. Die Katze schnurrt: +50 Gold für ${n}.`;
+      break;
+    }
+    case 'cats_dogs:dogs': {
+      const s = fate(room, 'magnet', p, [p], 60, 80);
+      severity = 'bad';
+      outcomeText = `${n} sagt Hunde. Die Katze faucht und macht ${n} zum Monster-Magneten (${fmt(s)}).`;
+      break;
+    }
+
+    case 'shower:morning': {
+      const others = otherAlive(room, p);
+      if (others.length) {
+        const s = fate(room, 'tiny', p, others, 90, 120);
+        chaosForOthers = true;
+        outcomeText = `${n} duscht morgens. Der Abfluss-Geist schrumpft alle ANDEREN zu Gartenzwergen (${fmt(s)}).`;
+      } else {
+        const s = fate(room, 'giant', p, [p], 90, 120);
+        outcomeText = `${n} duscht morgens und wächst vor Stolz (${fmt(s)}).`;
+      }
+      break;
+    }
+    case 'shower:evening': {
+      const s = fate(room, 'tiny', p, [p], 100, 140);
+      fate(room, 'squeaky', p, [p], 100, 140);
+      outcomeText = `${n} duscht abends. ${n} ist jetzt ein quietschender Gartenzwerg (${fmt(s)}).`;
+      break;
+    }
+
+    case 'conga:join': {
+      const s = fate(room, 'duckwalk', p, null, 160, 200);
+      giveLivingTeam(room, (pl) => (pl.sanity = Math.min(100, pl.sanity + 20)));
+      chaosForOthers = true;
+      outcomeText = `${n} tanzt mit! Die Polonaise steckt an: ALLE watscheln (${fmt(s)}), dafür +20 Nerven.`;
+      break;
+    }
+    case 'conga:decline': {
+      const s = fate(room, 'bighead', p, [p], 110, 150);
+      for (const dDoor of DOORWAYS) {
+        if (dDoor.type === 'door' && !room.doorsState[dDoor.id]?.locked && Math.random() < 0.2) {
+          room.doorsState[dDoor.id].open = !room.doorsState[dDoor.id].open;
         }
-      } else {
-        room.awardScore(p, 200, false);
-        p.stamina = 100;
-        severity = 'good';
-        outcomeText = 'Disziplinierter Dienst! +200 Punkte & volle Ausdauer!';
       }
-      break;
-    }
-
-    case 'socks_sandals': {
-      if (chosenId === 'yes') {
-        p.hp = Math.min(100, p.hp + 30);
-        p.speedBoostTimer = Math.max(p.speedBoostTimer || 0, 14);
-        p.screamTimer = Math.max(p.screamTimer || 0, 24);
-        room.broadcastSound('squeak', p.x, p.y, p.z, 22);
-        severity = 'chaos';
-        outcomeText = 'Alman-Power! +30 HP & Turbo-Tempo — aber 24s lautes Quietschen bei jedem Schritt!';
-      } else {
-        p.coins += 35;
-        p.stats.coinsEarned += 35;
-        room.entities.stunNear(p.x, p.y, p.z, 10, 4.0);
-        room.broadcastSound('quest_done', 0, 0, 0, 100);
-        severity = 'good';
-        outcomeText = 'Stil bewiesen! +35 Gold & nahe Wesen kurz verblüfft!';
-      }
+      outcomeText = `${n} hat keine Lust. Die beleidigten Geister verpassen ${n} einen Riesenkopf (${fmt(s)}).`;
       break;
     }
   }
 
+  if (chaosForOthers) p.stats.dilemmasBad = (p.stats.dilemmasBad || 0) + 1;
+
   room.broadcast(MSG.DILEMMA_RESULT, {
-    playerName: p.name,
+    playerName: n,
     dilemmaTitle: d.title,
     choiceLabel: opt.label,
     outcomeText,
     severity,
   });
   room.broadcastFeed(
-    `SCHICKSAL (${p.name}): ${outcomeText}`,
+    `SCHICKSAL (${n}): ${outcomeText}`,
     severity === 'bad' ? 'danger' : severity === 'good' ? 'good' : 'important'
   );
 }
