@@ -90,11 +90,39 @@ const chatBox = document.getElementById('chat-box');
 const chatInput = document.getElementById('chat-input');
 const chatLog = document.getElementById('chat-log');
 
-// Pre-fill room code from URL ?room=XXXX
+// ======================== INVITE LINK ========================
+// An invite link looks like /?room=ABCD&key=... . Friends only type nothing and click once.
 const urlParams = new URLSearchParams(location.search);
-if (urlParams.get('room')) {
-  document.getElementById('input-room').value = urlParams.get('room').toUpperCase();
+const inviteRoom = (urlParams.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+net.key = urlParams.get('key') || '';
+
+const RANDOM_NAMES = [
+  'Nachtwächter', 'Hausmeisterin', 'Pagenjunge', 'Zimmermädchen', 'Portier',
+  'Nachtschwester', 'Liftboy', 'Köchin', 'Gärtner', 'Praktikantin',
+];
+const nameInput = document.getElementById('input-name');
+let savedName = '';
+try {
+  savedName = localStorage.getItem('nn-name') || '';
+} catch {
+  // Storage blocked, fall back to a random name
 }
+nameInput.value =
+  savedName || `${RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)]} ${Math.floor(10 + Math.random() * 90)}`;
+
+if (inviteRoom) {
+  document.getElementById('input-room').value = inviteRoom;
+  document.getElementById('room-row').classList.add('hidden');
+  document.getElementById('invite-hint').classList.remove('hidden');
+  document.getElementById('invite-room-code').textContent = inviteRoom;
+  document.getElementById('btn-join').textContent = 'Beitreten';
+}
+nameInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('btn-join').click();
+});
+document.getElementById('input-room').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('btn-join').click();
+});
 
 // Populate Lobby dropdowns
 const selColor = document.getElementById('select-color');
@@ -134,6 +162,11 @@ document.getElementById('btn-join').addEventListener('click', async () => {
 
   lastJoinName = name;
   lastRoomCode = roomCode;
+  try {
+    if (name) localStorage.setItem('nn-name', name);
+  } catch {
+    // Storage blocked, not important
+  }
 
   const ctx = sound.init();
   await voice.init(ctx);
@@ -142,7 +175,9 @@ document.getElementById('btn-join').addEventListener('click', async () => {
     await net.connect();
     net.send(MSG.JOIN_ROOM, { name, roomCode });
   } catch {
-    errEl.textContent = 'Verbindung zum Server fehlgeschlagen.';
+    errEl.textContent = net.key
+      ? 'Kein Zugang: Der Einladungslink ist abgelaufen oder unvollständig. Frag nach einem neuen Link.'
+      : 'Verbindung zum Server fehlgeschlagen. Brauchst du einen Einladungslink?';
   }
 });
 
@@ -159,7 +194,9 @@ selPreset.addEventListener('change', sendProfileUpdate);
 
 document.getElementById('btn-copy-link').addEventListener('click', () => {
   const code = document.getElementById('room-code-display').textContent;
-  const link = `${location.origin}?room=${code}`;
+  const params = new URLSearchParams({ room: code });
+  if (net.key) params.set('key', net.key);
+  const link = `${location.origin}/?${params}`;
   navigator.clipboard?.writeText(link).catch(() => {});
   pushFeed(`Einladungs-Link kopiert: ${link}`, 'good');
 });

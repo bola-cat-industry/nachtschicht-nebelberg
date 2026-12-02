@@ -1,6 +1,6 @@
 {
   "name": "nachtschicht-nebelberg",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "6-Spieler 3D-Co-Op-Horror-Spiel mit Proximity-Voice-Chat",
@@ -16,7 +16,8 @@
     "build": "vite build",
     "dev:client": "vite",
     "dev:server": "node server/index.js",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "online": "node scripts/online.js"
   },
   "dependencies": {
     "express": "^4.21.2",

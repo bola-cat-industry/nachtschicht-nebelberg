@@ -64,7 +64,11 @@
           <label>Dein Name</label>
           <input id="input-name" type="text" maxlength="18" placeholder="z.B. Nachtwächter Max" />
         </div>
-        <div class="form-row">
+        <p id="invite-hint" class="invite-hint hidden">
+          Du wurdest in Raum <strong id="invite-room-code">----</strong> eingeladen.<br />
+          Gleich fragt dein Browser nach dem Mikrofon: einfach <strong>Erlauben</strong> klicken.
+        </p>
+        <div id="room-row" class="form-row">
           <label>Raum-Code (leer lassen = neuen Raum erstellen)</label>
           <input id="input-room" type="text" maxlength="6" placeholder="z.B. AB12" style="text-transform:uppercase" />
         </div>

@@ -5,7 +5,7 @@
 ![Three.js](https://img.shields.io/badge/Three.js-0.174-5a2a82)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A520.19-5a2a82)
 
-> **In short (English):** A trashy 3D co-op horror game for up to 6 players that runs in the browser, with proximity voice chat, random night-shift tasks and a retro PS1 look. One person hosts it with Node.js, everyone else joins through a link. German only.
+> **In short (English):** A trashy 3D co-op horror game for up to 6 players that runs in the browser, with proximity voice chat, random night-shift tasks and a retro PS1 look. One person runs `npm run online`, everyone else opens the invite link and clicks join. German only.
 
 **Nachtschicht: Haus Nebelberg** ist ein trashiges 3D-Co-op-Horrorspiel für bis zu **6 Leute** direkt im Browser, mit **3D-Voice-Chat nach Entfernung**, zufälligen Aufträgen und Retro-PS1-Optik. Eine Person startet den Server auf ihrem Rechner, alle anderen spielen über einen Link mit, ohne etwas zu installieren.
 
@@ -17,21 +17,33 @@
 - [Steuerung](#steuerung)
 - [Sicherheit und Datenschutz](#sicherheit-und-datenschutz)
 - [Entwicklung](#entwicklung)
+- [Versionen](#versionen)
 - [Projektstruktur](#projektstruktur)
 - [Entstehung](#entstehung)
 - [Lizenz](#lizenz)
 
 ## Schnellstart: Spieleabend
 
-1. **Eine Person hostet:** Spiel herunterladen und starten (siehe unten), dann einen HTTPS-Tunnel öffnen.
-2. **Link verschicken:** Im Spiel einen Raum erstellen, auf **„Einladungs-Link kopieren“** klicken und den Link in die Gruppe schicken.
-3. **Alle anderen:** Link im Browser öffnen (am besten Chrome, Edge oder Firefox am PC), Mikrofon erlauben, fertig.
+**Wer hostet** (einmalig eingerichtet, siehe unten):
 
-Nur wer hostet, braucht das Repo. Mitspielende brauchen nur den Link.
+```bash
+npm run online
+```
+
+Der Befehl baut das Spiel, startet den Server, öffnet einen sicheren HTTPS-Tunnel und legt den fertigen Einladungslink in die Zwischenablage. Link in die Gruppe schicken, fertig. Mit `Ctrl+C` ist alles wieder zu.
+
+**Alle anderen:** Link öffnen (am besten Chrome, Edge oder Firefox am PC), auf **Beitreten** klicken, Mikrofon erlauben. Kein Download, kein Konto, kein Raum-Code. Der Name ist schon ausgefüllt und lässt sich ändern.
+
+Nur wer hostet, braucht das Repo.
 
 ## Herunterladen und starten
 
-**Voraussetzung:** [Node.js](https://nodejs.org/) ab Version 20.19 (empfohlen: 22 LTS).
+**Voraussetzungen:** [Node.js](https://nodejs.org/) ab Version 20.19 (empfohlen: 22 LTS) und für `npm run online` einmalig [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (kostenlos, kein Konto):
+
+```bash
+brew install cloudflared                        # macOS
+winget install --id Cloudflare.cloudflared      # Windows
+```
 
 Mit Git:
 
@@ -45,25 +57,21 @@ npm start
 
 Ohne Git: oben auf **Code** → **Download ZIP**, entpacken, im Terminal in den Ordner wechseln und dieselben drei `npm`-Befehle ausführen.
 
-Danach im Browser `http://localhost:3000` öffnen. Im selben WLAN zeigt der Server beim Start auch eine LAN-Adresse an; der Voice-Chat geht darüber aber nicht (siehe nächster Abschnitt).
+Danach entweder `npm run online` (mit Freunden übers Internet) oder nur `npm start` und `http://localhost:3000` öffnen (allein am eigenen Rechner testen).
 
-**Aktualisieren:** `git pull`, dann `npm ci && npm run build` und neu starten.
+**Aktualisieren:** `git pull`, dann `npm ci` und neu starten (`npm run online` baut automatisch neu).
 
 ## Mit Freunden online spielen
 
-Browser erlauben das Mikrofon nur über `http://localhost` oder über **HTTPS**. Für Freunde im Internet braucht ihr deshalb einen HTTPS-Tunnel. Am schnellsten, kostenlos und ohne Konto:
+Browser erlauben das Mikrofon nur über `http://localhost` oder über **HTTPS**. `npm run online` kümmert sich darum:
 
-```bash
-# einmalig (macOS)
-brew install cloudflared
+1. Es öffnet einen [Cloudflare Quick Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/). Deine Freunde bekommen echtes HTTPS, dein Router bleibt zu, deine IP-Adresse bleibt verborgen.
+2. Es erzeugt einen **geheimen Schlüssel**, der nur im Einladungslink steht. Wer die Tunnel-Adresse ohne Schlüssel aufruft, kommt nicht ins Spiel.
+3. Es wartet, bis die neue Adresse im Internet bekannt ist (meist unter einer Minute), und zeigt erst dann den Link. So bekommt niemand „Seite nicht gefunden“.
 
-# in einem zweiten Terminal, während npm start läuft
-cloudflared tunnel --url http://localhost:3000
-```
+Bei jedem Start gibt es eine neue Adresse und einen neuen Schlüssel. Alte Links funktionieren danach nicht mehr.
 
-Es erscheint eine Adresse wie `https://xxxx-yyyy.trycloudflare.com`. Die öffnest du selbst, erstellst einen Raum und verschickst den Einladungs-Link. Nach dem Spielen den Tunnel mit `Ctrl+C` beenden.
-
-Weitere Wege (Tailscale, festes Hosting bei Render.com) und Hilfe, wenn bei jemandem der Voice-Chat stumm bleibt: [ONLINE-SPIELEN.md](ONLINE-SPIELEN.md).
+Anderen Port nutzen: `PORT=3001 npm run online`. Weitere Wege (Tailscale, festes Hosting bei Render.com) und Hilfe, wenn bei jemandem der Voice-Chat stumm bleibt: [ONLINE-SPIELEN.md](ONLINE-SPIELEN.md).
 
 ## Steuerung
 
@@ -89,7 +97,8 @@ Weitere Wege (Tailscale, festes Hosting bei Render.com) und Hilfe, wenn bei jema
 - **Keine Konten, keine Datenbank, kein Tracking.** Namen, Chat, Polaroid-Fotos und Spielstand liegen nur im Arbeitsspeicher des Servers und sind weg, sobald der Raum leer ist oder der Server stoppt.
 - **Voice-Chat** läuft direkt zwischen den Browsern (WebRTC). Für den Verbindungsaufbau werden die öffentlichen STUN-Server von Google genutzt.
 - **Kleiner Hinweis ohne großen Spoiler:** Das Spiel nimmt während einer Runde kurze Sprachschnipsel auf und kann sie im Spiel wieder abspielen. Sie hören nur die Leute im selben Raum, und gespeichert wird nichts. Wer das nicht will, spielt ohne Mikrofon und nutzt den Textchat.
-- **Kein Passwort:** Wer den Link kennt, kann beitreten. Link nur an Mitspielende schicken und den Tunnel danach schließen.
+- **Zugang nur mit Einladungslink:** Mit `npm run online` braucht jeder den geheimen Schlüssel aus dem Link. Den Link also nur in eure Gruppe schicken. Mit `Ctrl+C` ist der Zugang sofort zu.
+- **Abgesichert gegen Unfug:** Namen werden als reiner Text behandelt, Fotos und Sprachschnipsel auf ihr Format geprüft, zu große oder kaputte Nachrichten verworfen, ohne dass der Server abstürzt.
 - Sicherheitslücken bitte vertraulich melden, siehe [SECURITY.md](SECURITY.md).
 
 ### Optionale Einstellungen
@@ -99,6 +108,7 @@ Als Umgebungsvariablen beim Start, Vorlage in [.env.example](.env.example):
 | Variable | Zweck |
 |---|---|
 | `PORT` | Port des Servers, Standard `3000` |
+| `GAME_KEY` | Zugangsschlüssel. Gesetzt: nur Links mit `?key=…` kommen rein. Setzt `npm run online` automatisch |
 | `TURN_URL`, `TURN_USER`, `TURN_PASS` | TURN-Relay für Voice-Chat hinter strengen Routern |
 
 ## Entwicklung
@@ -109,7 +119,11 @@ npm run dev:server   # Spielserver auf :3000
 npm run dev:client   # Vite mit Hot Reload auf :5173 (leitet /ws an :3000 weiter)
 ```
 
-Die CI baut das Spiel bei jedem Push mit Node 22 und 24 und prüft, ob der Server startet und die Seite ausliefert. Automatische Tests für die Spiellogik gibt es noch nicht.
+Die CI baut das Spiel bei jedem Push mit Node 22 und 24 und prüft, ob der Server startet, die Seite ausliefert und ohne Schlüssel niemanden reinlässt. Automatische Tests für die Spiellogik gibt es noch nicht.
+
+## Versionen
+
+Änderungen stehen im [CHANGELOG.md](CHANGELOG.md).
 
 ## Projektstruktur
 
@@ -119,6 +133,7 @@ Die CI baut das Spiel bei jedem Push mit Node 22 und 24 und prüft, ob der Serve
 ├── client/             # Browser: 3D-Welt (Three.js), Steuerung, Audio, Voice-Chat, Oberfläche
 ├── server/             # Node: Räume, Gegner-KI, Aufträge, Events (Start: server/index.js)
 ├── shared/             # Karte, Gegenstände und Netzwerk-Protokoll für beide Seiten
+├── scripts/online.js   # npm run online: Build, Server mit Schlüssel, HTTPS-Tunnel, Einladungslink
 ├── vite.config.js      # Build des Clients nach dist/
 └── ONLINE-SPIELEN.md   # Anleitung fürs Spielen übers Internet
 ```
