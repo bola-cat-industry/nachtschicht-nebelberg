@@ -222,7 +222,7 @@ export class PlayerController {
 
     const activeSlot = localState.slots?.[localState.activeSlot];
     this.syncViewmodel(localState.alive && !localState.hidingSpotId ? activeSlot?.itemId || null : null);
-    this.viewmodel.visible = localState.alive && !localState.hidingSpotId;
+    this.viewmodel.visible = localState.alive && !localState.hidingSpotId && !localState.isRat;
 
     // Decay recoil & muzzle flash
     this.recoil = Math.max(0, this.recoil - dt * 1.4);
@@ -268,6 +268,7 @@ export class PlayerController {
       else if (inp.sprint && localState.stamina > 5) spd = SPRINT_SPEED;
       if ((localState.slowSec || 0) > 0) spd *= 0.52;
       if (localState.speedBoost) spd *= 1.65;
+      if (localState.isRat && localState.alive) spd *= 1.2;
 
       const sin = Math.sin(this.yaw);
       const cos = Math.cos(this.yaw);
@@ -299,7 +300,10 @@ export class PlayerController {
       this.headbob *= 0.85;
     }
 
-    const eyeH = inp.crouch ? PLAYER_CROUCH_HEIGHT : PLAYER_EYE_HEIGHT;
+    // Rats look at the world from just above the floor, giants from up high.
+    const eyeH = localState.isRat
+      ? 0.24
+      : (inp.crouch ? PLAYER_CROUCH_HEIGHT : PLAYER_EYE_HEIGHT) * Math.min(1.4, localState.size || 1);
     const bobY = moving && localState.alive ? Math.sin(this.headbob) * 0.045 : 0;
     const shakeX = this.shakeTime > 0 ? (Math.random() - 0.5) * 0.08 : 0;
     const shakeY = this.shakeTime > 0 ? (Math.random() - 0.5) * 0.08 : 0;

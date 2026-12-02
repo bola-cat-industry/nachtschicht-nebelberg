@@ -60,6 +60,9 @@ let lastJoinName = '';
 let lastRoomCode = '';
 let reconnecting = false;
 let kicked = false;
+// Rats this player cursed: only the caster gets to know (id -> { name, seenAsRat }).
+const myRatVictims = new Map();
+let ratSecretTimer = null;
 let roomLocked = false;
 let latestWorld = null;
 let remoteAvatars = new Map();
@@ -508,10 +511,29 @@ let spellBannerTimer = null;
 net.on(MSG.SPELL_CAST, (msg) => {
   const el = document.getElementById('spell-banner');
   el.classList.toggle('bad', msg.kind === 'bad');
-  el.innerHTML = `<div>${msg.casterName} wirkt: ${msg.spellTitle}</div><div style="font-size:13px;font-weight:normal;margin-top:4px">${msg.effectText}</div>`;
+  el.classList.toggle('wall', msg.source === 'wall');
+  const head = document.createElement('div');
+  const who = msg.casterName
+    ? `${msg.casterName} ${msg.source === 'wall' ? 'liest die Wandinschrift' : 'liest'}`
+    : 'Jemand flüstert';
+  head.textContent = `${who} »${msg.codename}«`;
+  const body = document.createElement('div');
+  body.className = 'spell-effect';
+  body.textContent = msg.effectText;
+  el.replaceChildren(head, body);
   el.classList.remove('hidden');
   if (spellBannerTimer) clearTimeout(spellBannerTimer);
-  spellBannerTimer = setTimeout(() => el.classList.add('hidden'), 3800);
+  spellBannerTimer = setTimeout(() => el.classList.add('hidden'), msg.source === 'wall' ? 7000 : 4500);
+});
+
+net.on(MSG.RAT_SECRET, (msg) => {
+  if (typeof msg.victimId !== 'string') return;
+  myRatVictims.set(msg.victimId, { name: msg.victimName, seenAsRat: false });
+  const box = document.getElementById('rat-secret');
+  document.getElementById('rat-secret-text').textContent = msg.text;
+  box.classList.remove('hidden');
+  if (ratSecretTimer) clearTimeout(ratSecretTimer);
+  ratSecretTimer = setTimeout(() => box.classList.add('hidden'), 14000);
 });
 
 let hitTimer = null;
@@ -1246,6 +1268,8 @@ function updateHud(me) {
     document.getElementById('blind-text').textContent = `STOCKDUNKEL! DU BIST BLIND! (${me.blindSec}s)`;
   }
 
+  document.getElementById('rat-overlay').classList.toggle('hidden', !me.isRat);
+
   const invOv = document.getElementById('invert-overlay');
   const isInv = me.alive && (me.invertSec || 0) > 0;
   invOv.classList.toggle('hidden', !isInv);
@@ -1317,7 +1341,7 @@ function updateHud(me) {
   document.getElementById('sanity-vignette').style.opacity = String(sanAlpha);
 
   // Inventory bar (DOM updated only on change)
-  const invSig = `${me.activeSlot}|` + (me.slots || []).map((s) => (s ? `${s.itemId}:${Math.round(s.battery || 0)}:${s.ammo ?? ''}:${s.reserve ?? ''}:${s.charges ?? ''}` : 'empty')).join(',');
+  const invSig = `${me.activeSlot}|` + (me.slots || []).map((s) => (s ? `${s.itemId}:${Math.round(s.battery || 0)}:${s.ammo ?? ''}:${s.reserve ?? ''}:${s.charges ?? ''}:${s.pages?.[0] ?? ''}` : 'empty')).join(',');
   if (invSig !== lastInvSig) {
     lastInvSig = invSig;
     const invBar = document.getElementById('inventory-bar');
@@ -1337,6 +1361,14 @@ function updateHud(me) {
           ? `${s.charges ?? 3}x`
           : 'Bereit';
         div.innerHTML = `<strong>[${idx + 1}] ${def.name}</strong><br/><span class="muted">${extra}</span>`;
+        if (def.isSpellbook && s.pages?.[0]) {
+          // Next page of the book: only the code name, never the effect.
+          const page = document.createElement('div');
+          page.className = 'spell-page';
+          page.textContent = `»${s.pages[0]}«`;
+          page.title = `Nächste Seite: ${s.pages[0]}`;
+          div.appendChild(page);
+        }
       } else {
         div.innerHTML = `<span class="muted">[${idx + 1}] Leer</span>`;
       }
@@ -1443,9 +1475,28 @@ function animate(now) {
   voice.updateSpatialAudio(me || controller.pos, remotePlayers, latestWorld.doors);
   world.syncWorldState(latestWorld, controller.pos, cctvActive, dt);
 
+  // Rats can be aimed at with E. Only the caster sees the "kiss" option.
+  const ratHits = [];
+  for (const rp of remotePlayers) {
+    const av = remoteAvatars.get(rp.id);
+    if (!av || !rp.isRat) continue;
+    const hit = av.userData.rat.hit;
+    hit.userData.label = myRatVictims.has(rp.id)
+      ? 'E: Einen zarten Schmatz auf die Schnauze geben'
+      : 'E: Ratte streicheln';
+    ratHits.push(hit);
+  }
+  // The secret can arrive before the world state shows the rat, so only forget
+  // a victim once it was seen as a rat and is human again (or gone).
+  for (const [id, info] of myRatVictims.entries()) {
+    const rp = remotePlayers.find((p) => p.id === id);
+    if (rp?.isRat) info.seenAsRat = true;
+    else if (info.seenAsRat) myRatVictims.delete(id);
+  }
+
   // Raycast interaction target
   if (!blocked && !cctvActive) {
-    currentInteractTarget = controller.raycastInteractable(world.getAllInteractables());
+    currentInteractTarget = controller.raycastInteractable([...world.getAllInteractables(), ...ratHits]);
     if (currentInteractTarget) {
       interactPrompt.textContent = currentInteractTarget.label;
       interactPrompt.classList.remove('hidden');
