@@ -12,6 +12,7 @@ import {
 } from '../shared/mapData.js';
 import { ENTITY_META } from '../shared/constants.js';
 import { MSG } from '../shared/protocol.js';
+import { hasFate } from './fates.js';
 
 const PATROL_ROOMS = ROOMS.filter(
   (r) => !['lobby', 'secret_study', 'secret_passage', 'secret_crypt'].includes(r.id)
@@ -578,8 +579,13 @@ export class EntityManager {
       const d = Math.hypot(p.x - e.x, (p.y - e.y) * 1.6, p.z - e.z);
       // Rats are small and quick: monsters only notice them up close.
       if (p.isRat && d > maxRange * 0.4) continue;
-      if (d < bestDist) {
-        bestDist = d;
+      // Monster magnet (fate): noticed from further away and preferred as prey.
+      const magnet = hasFate(this.room, p, 'magnet');
+      if (magnet && d > maxRange * 1.6) continue;
+      const score = magnet ? d * 0.35 : d;
+      if (!magnet && d > maxRange) continue;
+      if (score < bestDist) {
+        bestDist = score;
         best = p;
       }
     }

@@ -1,6 +1,8 @@
 export const MAX_PLAYERS = 10;
 // From this many players on, the house gets extra monsters and tasks.
 export const BIG_GROUP = 7;
+// Inventory places per player (keys 1 to 6 and the mouse wheel).
+export const INVENTORY_SLOTS = 6;
 export const TICK_RATE = 20;
 export const TICK_DT = 1 / TICK_RATE;
 
