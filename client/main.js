@@ -1620,7 +1620,14 @@ function animate(now) {
   const myFx = fatesFx(myId);
   if (myFx.disco) controller.flashlight.color.setHSL((now * 0.0004) % 1, 1, 0.62);
   else controller.flashlight.color.setHex(0xfff1cf);
-  controller.camera.rotation.z = myFx.duckwalk ? Math.sin(now * 0.012) * 0.045 : 0;
+  controller.camera.rotation.z = (myFx.duckwalk ? Math.sin(now * 0.012) * 0.045 : 0) + (myFx.upsidedown ? Math.PI : 0);
+  if (myFx.bunny) controller.camera.position.y += Math.abs(Math.sin(now * 0.009)) * 0.5;
+
+  // Springteufel music boxes play while the box is closed.
+  for (const e of latestWorld.entities || []) {
+    if (e.type === 'jester' && !e.popped) sound.tickMusicBox(e.id, e.tempo, e.x, e.y + 0.6, e.z);
+  }
+  sound.pruneMusicBoxes();
 
   // Sync remote players
   const remotePlayers = (latestWorld.players || []).filter((p) => p.id !== myId);

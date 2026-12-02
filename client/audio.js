@@ -395,8 +395,96 @@ export class SoundEngine {
         this.playTone(98, 1.1, 'sawtooth', 0.32);
         this.playTone(147, 0.9, 'triangle', 0.24);
         break;
+      case 'throw':
+        this.playNoise(0.28, 900, 0.22, out);
+        this.playTone(300, 0.25, 'triangle', 0.1, out, 120);
+        break;
+      case 'crash':
+        this.playNoise(0.3, 420, 0.3, out);
+        this.playTone(140, 0.2, 'square', 0.12, out, 60);
+        break;
+      case 'fart': {
+        // Trash horror needs this. A wobbly low buzz with a little noise.
+        const p = extra.pitch || 1;
+        this.playTone(95 * p, 0.55, 'sawtooth', 0.32, out, 55 * p);
+        this.playTone(130 * p, 0.35, 'square', 0.12, out, 70 * p);
+        this.playNoise(0.45, 180 * p, 0.2, out);
+        break;
+      }
+      case 'jester_pop':
+        // POP, then a rising slide whistle and a cackle.
+        this.playNoise(0.12, 2600, 0.6, out);
+        this.playTone(220, 0.08, 'square', 0.5, out, 90);
+        setTimeout(() => this.playTone(500, 0.7, 'sine', 0.4, out, 2400), 90);
+        [520, 610, 480, 700, 430].forEach((f, i) => setTimeout(() => this.playTone(f, 0.12, 'square', 0.2, out, f * 0.7), 800 + i * 110));
+        break;
+      case 'jester_close':
+        this.playTone(2200, 0.6, 'sine', 0.3, out, 300);
+        setTimeout(() => this.playNoise(0.15, 300, 0.35, out), 600);
+        break;
       default:
         this.playTone(400, 0.15, 'sine', 0.15, out);
     }
   }
+
+  // ---------------------------------------------------------------- music box
+  // "Pop Goes the Weasel" (traditional, public domain) as a music box. Each
+  // Springteufel calls this every frame; the tempo comes from the server and
+  // rises until the box pops open.
+  tickMusicBox(id, tempo, x, y, z) {
+    if (!this.ctx) return;
+    if (!this.musicBoxes) this.musicBoxes = new Map();
+    let mb = this.musicBoxes.get(id);
+    const now = this.ctx.currentTime;
+    if (!mb) {
+      mb = { index: 0, nextTime: now + 0.05 };
+      this.musicBoxes.set(id, mb);
+    }
+    mb.seen = now;
+    const dist = Math.hypot(x - this.listenerPos.x, y - this.listenerPos.y, z - this.listenerPos.z);
+    const eighth = 0.27 / Math.max(0.3, tempo);
+    while (mb.nextTime < now + 0.15) {
+      const [freq, len] = WEASEL[mb.index];
+      if (freq > 0 && dist < 40) this.musicBoxNote(freq, mb.nextTime, Math.min(0.9, eighth * len * 1.6), x, y, z);
+      mb.nextTime += eighth * len;
+      mb.index = (mb.index + 1) % WEASEL.length;
+    }
+  }
+
+  // Forget boxes that were not ticked for a while (jester popped or gone).
+  pruneMusicBoxes() {
+    if (!this.musicBoxes || !this.ctx) return;
+    for (const [id, mb] of this.musicBoxes) {
+      if (this.ctx.currentTime - mb.seen > 0.5) this.musicBoxes.delete(id);
+    }
+  }
+
+  musicBoxNote(freq, at, dur, x, y, z) {
+    const out = this.makeSpatialOutput(x, y, z, 40);
+    if (!out) return;
+    // A tine: bright sine plus a quiet octave, fast attack, long ring.
+    for (const [mul, vol] of [[1, 0.22], [2, 0.06], [3.01, 0.025]]) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * mul, at);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(vol, at + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0005, at + dur);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(at);
+      osc.stop(at + dur + 0.05);
+    }
+  }
 }
+
+// "Pop Goes the Weasel", one octave up for a music box: [frequency, length in eighths].
+const C5 = 523.25, D5 = 587.33, E5 = 659.25, F5 = 698.46, G5 = 783.99, A5 = 880.0, G4 = 392.0;
+const WEASEL = [
+  [C5, 2], [C5, 1], [D5, 2], [D5, 1], [E5, 1], [G5, 1], [E5, 1], [C5, 3],
+  [G4, 1], [C5, 2], [C5, 1], [D5, 2], [D5, 1], [E5, 3], [C5, 3],
+  [C5, 2], [C5, 1], [D5, 2], [D5, 1], [E5, 1], [G5, 1], [E5, 1], [C5, 3],
+  [A5, 3], [D5, 2], [F5, 1], [E5, 3], [C5, 3],
+  [0, 3],
+];

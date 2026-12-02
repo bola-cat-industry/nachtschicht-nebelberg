@@ -264,6 +264,9 @@ export function updatePlayerAvatar(avatar, state, dt, fx = {}) {
   else ud.flashSpot.color.copy(FLASH_DEFAULT);
   const movingNow = Math.hypot(avatar.position.x - state.x, avatar.position.z - state.z) > 0.02;
   avatar.rotation.z = fx.duckwalk ? Math.sin(performance.now() * 0.012) * (movingNow ? 0.28 : 0.12) : 0;
+  if (fx.bunny) avatar.position.y = state.y + Math.abs(Math.sin(performance.now() * 0.009)) * 0.55;
+  avatar.rotation.x = fx.upsidedown ? Math.PI : 0;
+  if (fx.upsidedown) avatar.position.y = state.y + 2.0;
   if (fx.hideName) {
     ud.nametag.visible = false;
     ud.rat.tag.visible = false;
@@ -457,6 +460,56 @@ export function createEntityMesh(type) {
     const e2 = e1.clone();
     e2.position.x = 0.09;
     g.add(body, chest, head, hornL, hornR, e1, e2);
+  } else if (type === 'jester') {
+    // Springteufel: a big painted box with a crank, and a jester on a spring inside.
+    const box = new THREE.Group();
+    const faces = [0xc4202c, 0x1f4fb4, 0xe2b11a, 0x2f8f3a];
+    const cube = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 1.1, 1.1),
+      faces.map((c) => litMaterial({ color: c })).concat([litMaterial({ color: 0x8a1520 }), litMaterial({ color: 0x8a1520 })])
+    );
+    cube.position.y = 0.55;
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.1, 1.14), litMaterial({ color: 0xf0e6c8 }));
+    lid.position.set(0, 1.12, 0);
+    const crank = new THREE.Group();
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.3, 6), litMaterial({ color: 0xd8c25a }));
+    axle.rotation.z = Math.PI / 2;
+    axle.position.x = 0.15;
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.36, 0.06), litMaterial({ color: 0xd8c25a }));
+    handle.position.set(0.3, 0.15, 0);
+    crank.add(axle, handle);
+    crank.position.set(0.55, 0.6, 0);
+    box.add(cube, lid, crank);
+
+    const jack = new THREE.Group();
+    const spring = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.2, 8, 6, true), litMaterial({ color: 0xaaaaaa, side: THREE.DoubleSide }));
+    spring.position.y = 0.6;
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.7, 0.36), litMaterial({ color: 0x7a1d9c }));
+    torso.position.y = 1.45;
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.3, 0.14, 10), litMaterial({ color: 0xffffff }));
+    collar.position.y = 1.86;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 10), litMaterial({ color: 0xf4efe6 }));
+    head.position.y = 2.2;
+    const grin = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.07, 0.05), new THREE.MeshBasicMaterial({ color: 0x9a0010 }));
+    grin.position.set(0, 2.1, -0.28);
+    const eyeM = new THREE.MeshBasicMaterial({ color: 0x111111 });
+    const ey1 = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, 0.04), eyeM);
+    ey1.position.set(-0.1, 2.27, -0.28);
+    const ey2 = ey1.clone();
+    ey2.position.x = 0.1;
+    jack.add(spring, torso, collar, head, grin, ey1, ey2);
+    [[-0.28, 0xc4202c], [0, 0x1f4fb4], [0.28, 0xe2b11a]].forEach(([x, c]) => {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.42, 6), litMaterial({ color: c }));
+      cone.position.set(x, 2.55, 0);
+      cone.rotation.z = -x * 1.6;
+      const bell = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
+      bell.position.set(x * 1.45, 2.74, 0);
+      jack.add(cone, bell);
+    });
+    jack.position.y = 0.5;
+    jack.visible = false;
+    g.add(box, jack);
+    g.userData.jester = { lid, crank, jack };
   } else {
     // Direktor: towering shadow figure with tall top-hat and glowing red monocle
     const mat = litMaterial({ color: 0x0b0a0e, roughness: 0.95 });
@@ -476,7 +529,32 @@ export function createEntityMesh(type) {
     g.add(body, head, hatBrim, hatTop, eye);
   }
 
+  addHeldWeapon(g, type);
   return g;
+}
+
+// Thrown weapons the monster carries in its right hand (see ENEMY_WEAPONS).
+function addHeldWeapon(g, type) {
+  let item = null;
+  if (type === 'portier') {
+    item = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.14), litMaterial({ color: 0x6b3f1d }));
+  } else if (type === 'puppe') {
+    item = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.3, 0.1), litMaterial({ color: 0xc8ccd2 }));
+  } else if (type === 'schlaechter') {
+    item = new THREE.Group();
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.3, 0.42), litMaterial({ color: 0xb9bec4 }));
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.22), litMaterial({ color: 0x3a2414 }));
+    grip.position.z = 0.3;
+    item.add(blade, grip);
+  } else if (type === 'direktor') {
+    item = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.4, 8), litMaterial({ color: 0x1f5c2a }));
+  } else if (type === 'daemon') {
+    item = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff6a00 }));
+  }
+  if (!item) return;
+  item.position.set(0.48, 1.05, -0.2);
+  g.add(item);
+  g.userData.heldWeapon = item;
 }
 
 export function createEntityContainer(type) {
@@ -518,5 +596,28 @@ export function updateEntityVisual(container, state, dt) {
   } else {
     if (ud.disguiseAvatar) ud.disguiseAvatar.visible = false;
     ud.monsterMesh.visible = true;
+  }
+
+  // Wind-up before a throw: the weapon is raised over the head.
+  const held = ud.monsterMesh.userData.heldWeapon;
+  if (held) {
+    const targetY = state.windup ? 2.35 : 1.05;
+    held.position.y += (targetY - held.position.y) * Math.min(1, dt * 10);
+  }
+
+  // Springteufel: crank speed follows the tune, the jester springs out when popped.
+  const jester = ud.monsterMesh.userData.jester;
+  if (jester) {
+    const tempo = state.tempo || 0.5;
+    if (!state.popped) jester.crank.rotation.x -= dt * tempo * 6;
+    jester.jack.visible = Boolean(state.popped);
+    jester.lid.rotation.x = state.popped ? -1.9 : 0;
+    jester.lid.position.z = state.popped ? 0.5 : 0;
+    jester.lid.position.y = state.popped ? 1.5 : 1.12;
+    if (state.popped) {
+      const t = performance.now() * 0.006;
+      jester.jack.position.y = 0.5 + Math.abs(Math.sin(t)) * 0.25;
+      jester.jack.rotation.z = Math.sin(t * 0.7) * 0.25;
+    }
   }
 }

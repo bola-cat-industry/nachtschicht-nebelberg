@@ -47,6 +47,7 @@ export class WorldScene {
       this.lightPool.push(l);
     }
     this.oilMeshes = new Map();
+    this.projectileMeshes = new Map();
     this.civilianMeshes = new Map();
     this.entityMeshes = new Map();
     this.tracers = [];
@@ -870,6 +871,34 @@ export class WorldScene {
       }
     }
 
+    // 8b. Thrown weapons. Moved forward every frame with their velocity, so they
+    // fly smoothly between the 20 server updates per second.
+    const seenProj = new Set();
+    for (const pr of state.projectiles || []) {
+      seenProj.add(pr.id);
+      let mesh = this.projectileMeshes.get(pr.id);
+      if (!mesh) {
+        mesh = makeProjectileMesh(pr.kind);
+        this.dynamicGroup.add(mesh);
+        this.projectileMeshes.set(pr.id, mesh);
+      }
+      if (mesh.userData.lastState !== pr) {
+        mesh.userData.lastState = pr;
+        mesh.position.set(pr.x, pr.y, pr.z);
+      } else {
+        mesh.position.x += pr.vx * dt;
+        mesh.position.z += pr.vz * dt;
+      }
+      mesh.rotation.x += dt * 14;
+      mesh.rotation.y = Math.atan2(pr.vx, pr.vz);
+    }
+    for (const [id, mesh] of this.projectileMeshes.entries()) {
+      if (!seenProj.has(id)) {
+        this.dynamicGroup.remove(mesh);
+        this.projectileMeshes.delete(id);
+      }
+    }
+
     // 9. Sync Entities (with Doppelgänger friend disguise support!)
     const seenEnts = new Set();
     for (const e of state.entities || []) {
@@ -1159,6 +1188,14 @@ export class WorldScene {
 
 const ROOM_MAP_LOOKUP = Object.fromEntries(ROOMS.map((r) => [r.id, r]));
 const ROOM_LIGHT_POOL = 6;
+
+function makeProjectileMesh(kind) {
+  if (kind === 'suitcase') return new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.36, 0.16), litMaterial({ color: 0x6b3f1d }));
+  if (kind === 'scissors') return new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.34), new THREE.MeshBasicMaterial({ color: 0xdde2e8 }));
+  if (kind === 'cleaver') return new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.32, 0.5), new THREE.MeshBasicMaterial({ color: 0xc9ced4 }));
+  if (kind === 'bottle') return new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.42, 8), new THREE.MeshBasicMaterial({ color: 0x2d8a3e }));
+  return new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff6a00 }));
+}
 const FLARE_COLOR = new THREE.Color(0xff3322);
 const FLARE_TMP = new THREE.Vector3();
 
