@@ -2,6 +2,14 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [Unreleased]
+
+### Sicherheit
+- **Flutschutz:** Jede Verbindung darf nur eine begrenzte Zahl an Nachrichten und Daten pro Sekunde schicken. Wer dauerhaft flutet, wird getrennt. Chat, Beweisfotos und Sprachclips haben zusätzlich eine kurze Abklingzeit pro Person.
+- **Absturzschutz:** Ein Fehler in der Spielschleife eines Raums beendet nicht mehr den ganzen Server.
+- `/api/ice-config` gibt die TURN-Zugangsdaten nur noch mit Einladungsschlüssel heraus.
+- Content-Security-Policy für alle Seiten. Namen, Bildunterschriften und andere Texte vom Server landen nur noch als reiner Text im Spiel, nie als HTML.
+
 ## [1.3.0] - 2026-12-02
 
 ### Neu

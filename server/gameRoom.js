@@ -79,6 +79,19 @@ function sanitizeName(name) {
     .slice(0, 18);
 }
 
+// Minimum gap per player for messages that every other player receives.
+const CHAT_COOLDOWN_MS = 400;
+const POLAROID_COOLDOWN_MS = 2000;
+const VOICE_CLIP_COOLDOWN_MS = 8000; // the client sends at most one every 9.5 s
+
+// True (and the time is recorded) when enough time passed since the last action.
+function cooldownOk(p, field, ms) {
+  const now = Date.now();
+  if (p[field] && now - p[field] < ms) return false;
+  p[field] = now;
+  return true;
+}
+
 // Random id a browser keeps in localStorage. Used to recognise someone who was
 // removed by the host or who may rejoin a locked room.
 const CLIENT_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
@@ -642,7 +655,7 @@ export class GameRoom {
 
       case MSG.CHAT_MESSAGE: {
         const text = typeof msg.text === 'string' ? msg.text.trim().slice(0, 140) : '';
-        if (!text) return;
+        if (!text || !cooldownOk(p, 'lastChatAt', CHAT_COOLDOWN_MS)) return;
         this.broadcast(MSG.CHAT_MESSAGE, {
           fromId: p.id,
           fromName: p.name,
@@ -657,7 +670,8 @@ export class GameRoom {
           typeof msg.data === 'string' &&
           msg.data.length > 64 &&
           msg.data.length < 180000 &&
-          /^[A-Za-z0-9+/]+={0,2}$/.test(msg.data)
+          /^[A-Za-z0-9+/]+={0,2}$/.test(msg.data) &&
+          cooldownOk(p, 'lastVoiceClipAt', VOICE_CLIP_COOLDOWN_MS)
         ) {
           const entry = {
             fromId: p.id,
@@ -989,7 +1003,19 @@ export class GameRoom {
 
   startLoop() {
     this.stopLoop();
-    this.tickHandle = setInterval(() => this.tick(), 1000 / TICK_RATE);
+    this.tickHandle = setInterval(() => {
+      try {
+        this.tick();
+      } catch (err) {
+        // An uncaught error here would end the process and every room with it.
+        // Log at most every 5 s so a recurring error cannot flood the log.
+        const now = Date.now();
+        if (!this.lastTickErrorAt || now - this.lastTickErrorAt > 5000) {
+          this.lastTickErrorAt = now;
+          console.error(`Room ${this.code}: tick failed:`, err?.stack || err);
+        }
+      }
+    }, 1000 / TICK_RATE);
   }
 
   stopLoop() {
@@ -2078,6 +2104,7 @@ export class GameRoom {
   handlePolaroidUpload(p, msg) {
     if (!p.alive || typeof msg.dataUrl !== 'string') return;
     if (msg.dataUrl.length > 90000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(msg.dataUrl)) return;
+    if (!cooldownOk(p, 'lastPolaroidAt', POLAROID_COOLDOWN_MS)) return;
 
     p.stats.photosTaken += 1;
     const rm = getRoomAt(p.x, p.y, p.z);

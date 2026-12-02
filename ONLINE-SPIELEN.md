@@ -63,4 +63,4 @@ Dafür unterstützt der Server jetzt einen kostenlosen **TURN-Relay-Server** (z.
 ```bash
 TURN_URL="turn:dein-turn-server:3478" TURN_USER="dein-user" TURN_PASS="dein-pass" npm start
 ```
-Der Client lädt diese Konfiguration automatisch über `/api/ice-config`. (Text-Funk über `T` und Horror-Sounds funktionieren auch komplett ohne Mikrofon.)
+Der Client lädt diese Konfiguration automatisch über `/api/ice-config` (mit dem Einladungsschlüssel, ohne ihn bekommt niemand die TURN-Zugangsdaten). (Text-Funk über `T` und Horror-Sounds funktionieren auch komplett ohne Mikrofon.)

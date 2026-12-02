@@ -96,6 +96,21 @@ const chatInput = document.getElementById('chat-input');
 const chatLog = document.getElementById('chat-log');
 
 // ======================== INVITE LINK ========================
+// Builds a DOM element whose children are nodes or plain text. Text from the
+// server is never parsed as HTML, so a name or caption cannot inject markup.
+function h(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.map((c) => c ?? ''));
+  return node;
+}
+
+// Only JPEG data URLs (what the server accepts) may become an image source.
+function polaroidCardContent(ph) {
+  const img = document.createElement('img');
+  if (typeof ph.dataUrl === 'string' && ph.dataUrl.startsWith('data:image/jpeg;base64,')) img.src = ph.dataUrl;
+  return [img, h('strong', {}, ph.caption), h('br'), `von ${ph.authorName}`];
+}
+
 // An invite link looks like /?room=ABCD&key=... . Friends only type nothing and click once.
 const urlParams = new URLSearchParams(location.search);
 const inviteRoom = (urlParams.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
@@ -304,7 +319,10 @@ net.on(MSG.ROOM_STATE, (msg) => {
     const col = PLAYER_COLORS.find((c) => c.id === pl.color);
     if (col) li.style.borderLeftColor = col.hex;
     const hatName = PLAYER_HATS.find((h) => h.id === pl.hat)?.name || '';
-    li.innerHTML = `<span>${pl.name} ${pl.isHost ? '★' : ''}</span><span class="muted">${pl.role} · ${hatName}</span>`;
+    li.append(
+      h('span', {}, `${pl.name} ${pl.isHost ? '★' : ''}`),
+      h('span', { className: 'muted' }, `${pl.role} · ${hatName}`)
+    );
     if (isHost && pl.id !== myId && msg.phase === 'lobby') {
       const kick = document.createElement('button');
       kick.className = 'btn-kick';
@@ -591,7 +609,9 @@ net.on(MSG.DILEMMA_RESULT, (msg) => {
   const el = document.getElementById('dilemma-banner');
   el.classList.toggle('bad', msg.severity === 'bad');
   el.classList.toggle('good', msg.severity === 'good');
-  el.innerHTML = `<div>${msg.playerName}: „${msg.choiceLabel}“</div><div style="font-size:13px;font-weight:normal;margin-top:4px">${msg.outcomeText}</div>`;
+  const outcome = h('div', {}, msg.outcomeText);
+  outcome.style.cssText = 'font-size:13px;font-weight:normal;margin-top:4px';
+  el.replaceChildren(h('div', {}, `${msg.playerName}: „${msg.choiceLabel}“`), outcome);
   el.classList.remove('hidden');
   if (dilemmaBannerTimer) clearTimeout(dilemmaBannerTimer);
   dilemmaBannerTimer = setTimeout(() => el.classList.add('hidden'), 5200);
@@ -628,7 +648,7 @@ net.on(MSG.MATCH_OVER, (msg) => {
   for (const aw of msg.awards || []) {
     const div = document.createElement('div');
     div.className = 'award-box';
-    div.innerHTML = `<strong>${aw.title}</strong><br/>${aw.playerName} (${aw.value})`;
+    div.append(h('strong', {}, aw.title), h('br'), `${aw.playerName} (${aw.value})`);
     awardsEl.appendChild(div);
   }
 
@@ -637,7 +657,7 @@ net.on(MSG.MATCH_OVER, (msg) => {
   for (const ph of msg.polaroids || []) {
     const card = document.createElement('div');
     card.className = 'polaroid-frame';
-    card.innerHTML = `<img src="${ph.dataUrl}" /><strong>${ph.caption}</strong><br/>von ${ph.authorName}`;
+    card.append(...polaroidCardContent(ph));
     polEl.appendChild(card);
   }
 
@@ -831,7 +851,7 @@ function openShiftBoardModal() {
         div.className = 'shop-item';
         const tag = q.type === 'main' ? '[HAUPTPROTOKOLL]' : '[NEBENAUFTRAG]';
         const timer = q.timeLeft !== null ? ` · Zeit: ${q.timeLeft}s` : '';
-        div.innerHTML = `<strong>${tag} ${q.title} (${q.progress}/${q.target})${timer}</strong><span>${q.description}</span>`;
+        div.append(h('strong', {}, `${tag} ${q.title} (${q.progress}/${q.target})${timer}`), h('span', {}, q.description));
         body.appendChild(div);
       });
     }
@@ -839,7 +859,7 @@ function openShiftBoardModal() {
       const s = document.createElement('div');
       s.className = 'shop-item';
       s.style.borderColor = '#a45de2';
-      s.innerHTML = `<strong>[GEHEIME MACKE] ${secretTicState.tic.title}</strong><span>${secretTicState.tic.description}</span>`;
+      s.append(h('strong', {}, `[GEHEIME MACKE] ${secretTicState.tic.title}`), h('span', {}, secretTicState.tic.description));
       body.appendChild(s);
     }
   });
@@ -854,7 +874,7 @@ function openVendingModal() {
       const it = ITEMS[itemId];
       const box = document.createElement('div');
       box.className = 'shop-item';
-      box.innerHTML = `<strong>${it.name} · ${it.price} Münzen</strong><span>${it.description}</span>`;
+      box.append(h('strong', {}, `${it.name} · ${it.price} Münzen`), h('span', {}, it.description));
       const btn = document.createElement('button');
       btn.className = 'btn-small';
       btn.textContent = 'Kaufen';
@@ -880,7 +900,7 @@ function openPolaroidsModal() {
     polaroids.forEach((ph) => {
       const card = document.createElement('div');
       card.className = 'polaroid-frame';
-      card.innerHTML = `<img src="${ph.dataUrl}" /><strong>${ph.caption}</strong><br/>von ${ph.authorName}`;
+      card.append(...polaroidCardContent(ph));
       strip.appendChild(card);
     });
     body.appendChild(strip);
@@ -951,7 +971,10 @@ function openStageClearModal(msg) {
     (msg.rankings || []).forEach((r, idx) => {
       const row = document.createElement('div');
       row.className = 'shop-item';
-      row.innerHTML = `<strong>#${idx + 1} ${r.name} — ${r.score} PKT</strong><span>Headshots: ${r.headshots} · Gäste gerettet: ${r.civiliansSaved} · Fehl-Schüsse: ${r.civiliansShot}</span>`;
+      row.append(
+        h('strong', {}, `#${idx + 1} ${r.name} — ${r.score} PKT`),
+        h('span', {}, `Headshots: ${r.headshots} · Gäste gerettet: ${r.civiliansSaved} · Fehl-Schüsse: ${r.civiliansShot}`)
+      );
       table.appendChild(row);
     });
 
@@ -1360,7 +1383,7 @@ function updateHud(me) {
           : (s.itemId === 'salt' || def.isSpellbook)
           ? `${s.charges ?? 3}x`
           : 'Bereit';
-        div.innerHTML = `<strong>[${idx + 1}] ${def.name}</strong><br/><span class="muted">${extra}</span>`;
+        div.append(h('strong', {}, `[${idx + 1}] ${def.name}`), h('br'), h('span', { className: 'muted' }, extra));
         if (def.isSpellbook && s.pages?.[0]) {
           // Next page of the book: only the code name, never the effect.
           const page = document.createElement('div');
@@ -1370,7 +1393,7 @@ function updateHud(me) {
           div.appendChild(page);
         }
       } else {
-        div.innerHTML = `<span class="muted">[${idx + 1}] Leer</span>`;
+        div.append(h('span', { className: 'muted' }, `[${idx + 1}] Leer`));
       }
       invBar.appendChild(div);
     });
