@@ -22,6 +22,8 @@ export const MSG = {
   VOICE_CLIP: 'voice_clip',
   DILEMMA_CHOICE: 'dilemma_choice',
   PLAY_AGAIN: 'play_again',
+  KICK_PLAYER: 'kick_player',
+  LOCK_ROOM: 'lock_room',
 
   // WebRTC Signaling (bidirectional relay)
   WEBRTC_OFFER: 'webrtc_offer',
@@ -51,5 +53,6 @@ export const MSG = {
   DILEMMA_RESULT: 'dilemma_result',
   PUZZLE_PROMPT: 'puzzle_prompt',
   MATCH_OVER: 'match_over',
+  KICKED: 'kicked',
   ERROR: 'error',
 };

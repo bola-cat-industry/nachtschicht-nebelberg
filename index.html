@@ -82,6 +82,8 @@
             <span class="muted">RAUM-CODE:</span>
             <strong id="room-code-display" class="code-pill">----</strong>
             <button id="btn-copy-link" class="btn-small">Einladungs-Link kopieren</button>
+            <button id="btn-lock" class="btn-small hidden">Raum abschließen</button>
+            <span id="lock-badge" class="lock-badge hidden">ABGESCHLOSSEN</span>
           </div>
           <div id="mic-status-badge" class="mic-pill">Mikrofon wird geprüft…</div>
         </div>
@@ -112,6 +114,15 @@
           <button id="btn-start-match" class="btn-primary hidden">SCHICHT STARTEN</button>
           <p id="waiting-host-msg" class="muted">Warte darauf, dass der Host die Schicht startet…</p>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="kicked-screen" class="screen-overlay hidden">
+    <div class="lobby-card">
+      <div class="lobby-header">
+        <h1>Entfernt</h1>
+        <p class="subtitle">Du wurdest vom Host aus dem Raum entfernt.</p>
       </div>
     </div>
   </div>

@@ -2,6 +2,19 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.2.0] - 2026-12-02
+
+### Neu
+- **Raum abschließen:** Der Host sperrt in der Lobby den Raum für Neue. Wer schon im Raum war und kurz die Verbindung verliert, darf zurück. Alle sehen ein Schild „ABGESCHLOSSEN“.
+- **Entfernen:** Der Host wirft in der Lobby Leute raus. Der Browser der Person kommt mit diesem Raum-Code nicht wieder rein, sie sieht eine Meldung statt eines Verbindungsfehlers.
+- Screenshots im README.
+- Fehler- und Ideen-Formulare für Issues, Vorlage für Pull Requests.
+- `npm test` mit 13 Integrationstests (Zugangsschlüssel, Namen, Abschließen, Entfernen, kaputte Nachrichten). Die CI führt sie aus.
+
+### Geändert
+- `engines` verlangt jetzt `^20.19.0 || >=22.12.0`, so wie Vite 8 es braucht (Node 21 ging vorher nicht, wurde aber erlaubt).
+- `.gitleaks.toml` nimmt den öffentlichen Beispielwert aus dem WebSocket-Standard von der Prüfung aus (Fehlalarm in der CI-Prüfung).
+
 ## [1.1.1] - 2026-12-02
 
 ### Geändert

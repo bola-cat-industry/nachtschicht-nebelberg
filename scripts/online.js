@@ -175,6 +175,9 @@ console.log(`
 
   Nur wer diesen Link hat, kommt rein. Er gilt, bis du
   hier Ctrl+C drückst. Beim nächsten Mal gibt es einen neuen.
+
+  In der Lobby kannst du den Raum abschließen, sobald alle
+  da sind, und einzelne Leute entfernen.
 ======================================================
 `);
 

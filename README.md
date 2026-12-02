@@ -9,12 +9,22 @@
 
 **Nachtschicht: Haus Nebelberg** ist ein trashiges 3D-Co-op-Horrorspiel für bis zu **6 Leute** direkt im Browser, mit **3D-Voice-Chat nach Entfernung**, zufälligen Aufträgen und Retro-PS1-Optik. Eine Person startet den Server auf ihrem Rechner, alle anderen spielen über einen Link mit, ohne etwas zu installieren.
 
+<p align="center">
+  <img src="docs/screenshots/lobby.png" alt="Lobby mit drei Spielern: Raum-Code, Einladungslink kopieren, Raum abschließen und Entfernen-Knöpfe für den Host" width="720">
+</p>
+<p align="center">
+  <img src="docs/screenshots/einladung.png" alt="Einladungsansicht: Name ist vorausgefüllt, ein Klick auf Beitreten" width="355">
+  <img src="docs/screenshots/schicht-tafel.png" alt="Schicht-Tafel mit Haupt- und Nebenaufträgen im Spiel" width="355">
+</p>
+<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.2.0.</sub>
+
 ## Inhalt
 
 - [Schnellstart: Spieleabend](#schnellstart-spieleabend)
 - [Herunterladen und starten](#herunterladen-und-starten)
 - [Mit Freunden online spielen](#mit-freunden-online-spielen)
 - [Steuerung](#steuerung)
+- [Wer darf mitspielen?](#wer-darf-mitspielen)
 - [Sicherheit und Datenschutz](#sicherheit-und-datenschutz)
 - [Entwicklung](#entwicklung)
 - [Versionen](#versionen)
@@ -92,12 +102,25 @@ Anderen Port nutzen: `PORT=3001 npm run online`. Weitere Wege (Tailscale, festes
 | T | Textchat (falls jemand kein Mikrofon hat) |
 | ESC | Pause und Einstellungen (Grafik, Lautstärke, Mikrofon) |
 
+## Wer darf mitspielen?
+
+Die Person, die `npm run online` startet, hat die Kontrolle:
+
+| Schutz | Wirkung |
+|---|---|
+| **Geheimer Schlüssel im Link** | Wer die Adresse ohne Schlüssel aufruft, kommt nicht ins Spiel. Bei jedem Start gibt es einen neuen Link. |
+| **Raum abschließen** | Knopf in der Lobby (nur für den Host). Danach kommt niemand Neues mehr rein. Wer schon im Raum war und kurz die Verbindung verliert, darf zurück. Mit **Raum wieder öffnen** geht es wieder auf. |
+| **Entfernen** | Knopf neben jedem Namen in der Lobby (nur für den Host). Die Person fliegt raus und kommt mit diesem Browser und diesem Raum-Code nicht wieder rein. |
+| **Strg+C im Terminal** | Beendet Server und Tunnel. Der Link ist sofort ungültig. |
+
+Ehrlich gesagt: „Entfernen“ merkt sich den Browser, nicht die Person. Wer in einem anderen Browser oder im Inkognito-Fenster mit dem Link kommt, ist wieder da. Wenn jemand den Link weitergegeben hat, ist der sichere Weg: Spiel beenden und neu starten, dann gibt es einen neuen Link.
+
 ## Sicherheit und Datenschutz
 
 - **Keine Konten, keine Datenbank, kein Tracking.** Namen, Chat, Polaroid-Fotos und Spielstand liegen nur im Arbeitsspeicher des Servers und sind weg, sobald der Raum leer ist oder der Server stoppt.
 - **Voice-Chat** läuft direkt zwischen den Browsern (WebRTC). Für den Verbindungsaufbau werden die öffentlichen STUN-Server von Google genutzt.
 - **Kleiner Hinweis ohne großen Spoiler:** Das Spiel nimmt während einer Runde kurze Sprachschnipsel auf und kann sie im Spiel wieder abspielen. Sie hören nur die Leute im selben Raum, und gespeichert wird nichts. Wer das nicht will, spielt ohne Mikrofon und nutzt den Textchat.
-- **Zugang nur mit Einladungslink:** Mit `npm run online` braucht jeder den geheimen Schlüssel aus dem Link. Den Link also nur in eure Gruppe schicken. Mit `Ctrl+C` ist der Zugang sofort zu.
+- **Zugang nur mit Einladungslink:** Mit `npm run online` braucht jeder den geheimen Schlüssel aus dem Link. Den Link also nur in eure Gruppe schicken. Mit `Ctrl+C` ist der Zugang sofort zu. Mehr dazu oben unter [Wer darf mitspielen?](#wer-darf-mitspielen).
 - **Abgesichert gegen Unfug:** Namen werden als reiner Text behandelt, Fotos und Sprachschnipsel auf ihr Format geprüft, zu große oder kaputte Nachrichten verworfen, ohne dass der Server abstürzt.
 - Sicherheitslücken bitte vertraulich melden, siehe [SECURITY.md](SECURITY.md).
 
@@ -119,7 +142,11 @@ npm run dev:server   # Spielserver auf :3000
 npm run dev:client   # Vite mit Hot Reload auf :5173 (leitet /ws an :3000 weiter)
 ```
 
-Die CI baut das Spiel bei jedem Push mit Node 22 und 24 und prüft, ob der Server startet, die Seite ausliefert und ohne Schlüssel niemanden reinlässt. Automatische Tests für die Spiellogik gibt es noch nicht.
+```bash
+npm test   # startet den echten Server und prüft Zugang, Abschließen und Entfernen
+```
+
+Die CI baut das Spiel bei jedem Push mit Node 22 und 24, prüft, ob der Server startet und die Seite ausliefert, und führt `npm test` aus (13 Tests: Zugangsschlüssel, Namen, Raum abschließen, Entfernen, kaputte Nachrichten). Tests für die eigentliche Spiellogik (Gegner, Aufträge) gibt es noch nicht.
 
 ## Versionen
 
@@ -134,6 +161,8 @@ Die CI baut das Spiel bei jedem Push mit Node 22 und 24 und prüft, ob der Serve
 ├── server/             # Node: Räume, Gegner-KI, Aufträge, Events (Start: server/index.js)
 ├── shared/             # Karte, Gegenstände und Netzwerk-Protokoll für beide Seiten
 ├── scripts/online.js   # npm run online: Build, Server mit Schlüssel, HTTPS-Tunnel, Einladungslink
+├── tests/              # npm test: Integrationstests gegen den echten Server
+├── docs/screenshots/   # Bilder für das README
 ├── vite.config.js      # Build des Clients nach dist/
 └── ONLINE-SPIELEN.md   # Anleitung fürs Spielen übers Internet
 ```

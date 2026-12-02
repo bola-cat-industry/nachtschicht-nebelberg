@@ -1,0 +1,7 @@
+# Extends the default gitleaks rules.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public sample value from the WebSocket standard (RFC 6455), used by the CI check"
+regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']
