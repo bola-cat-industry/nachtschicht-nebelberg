@@ -14,6 +14,9 @@ export const FATE_INFO = {
   giant: { label: 'Riesenwuchs' },
   magnet: { label: 'Monster-Magnet' },
   duckwalk: { label: 'Watschelgang' },
+  fart: { label: 'Pups-Fluch' },
+  upsidedown: { label: 'Kopfstand' },
+  bunny: { label: 'Hasenhüpfen' },
 };
 
 function targetsOf(room, fate) {
