@@ -1,0 +1,48 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie erwartet.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke fürs Melden! Bitte keine Sicherheitslücken hier eintragen, dafür gibt es den Link oben. Schreib nur Testdaten und keine echten Namen oder Links mit Schlüssel hinein.
+  - type: textarea
+    id: what
+    attributes:
+      label: Was passiert?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Was hast du erwartet?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Schritte zum Nachstellen
+      placeholder: "1. npm run online\n2. ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Bereich
+      options: [Beitreten und Lobby, Voice-Chat, Steuerung, Grafik und Leistung, Gegner und Aufträge, npm run online und Tunnel, Sonstiges]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "z. B. 1.2.0 (steht in package.json oder im Release)"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Gerät, Betriebssystem und Browser
+      placeholder: "z. B. Windows 11, Chrome 140"
+    validations:
+      required: true

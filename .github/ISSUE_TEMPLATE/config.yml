@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Sicherheitslücke melden (vertraulich)
+    url: https://github.com/bola-cat-industry/nachtschicht-nebelberg/security/advisories/new
+    about: Bitte keine Sicherheitslücken als öffentliches Issue melden.
