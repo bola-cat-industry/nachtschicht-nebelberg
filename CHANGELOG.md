@@ -2,6 +2,17 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.4.0] - 2026-12-02
+
+### Neu
+- **Bis zu 10 Leute** pro Raum statt 6.
+- Vier neue Farben und Rollen, damit alle 10 unterschiedlich aussehen.
+- Große Gruppen (ab 7) bekommen mehr Gegenwehr: ein zusätzlicher Kreischer von Anfang an, ab Kapitel 2 eine zweite Puppe, mehr Kreischer gleichzeitig und ein Nebenauftrag mehr pro Kapitel.
+
+### Geändert
+- **Viel weniger Datenverkehr für den Host:** Türen, Aufträge, Kisten und Gegenstände werden nur noch geschickt, wenn sie sich ändern, und alle Nachrichten werden komprimiert. Gemessen: von rund 15 Mbit/s auf 0,3 Mbit/s Upload bei 6 Leuten, 0,6 Mbit/s bei 10.
+- Startplätze in der Lobby in zwei Reihen, damit niemand in der Wand steht.
+
 ## [1.3.0] - 2026-12-02
 
 ### Neu

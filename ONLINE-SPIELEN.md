@@ -1,6 +1,6 @@
-# Nachtschicht: Haus Nebelberg: Online zu sechst spielen (kostenlos und sicher)
+# Nachtschicht: Haus Nebelberg: Online mit bis zu 10 Leuten spielen (kostenlos und sicher)
 
-Damit alle 6 Spieler den **3D-Voice-Chat (Mikrofon im Browser)** nutzen können, blockieren moderne Browser das Mikrofon auf normalen unverschlüsselten IP-Adressen (`http://...`). Ihr braucht für Online-Spiele **HTTPS** (lokales `http://localhost:3000` funktioniert nur am eigenen PC).
+Damit alle Mitspielenden den **3D-Voice-Chat (Mikrofon im Browser)** nutzen können, blockieren moderne Browser das Mikrofon auf normalen unverschlüsselten IP-Adressen (`http://...`). Ihr braucht für Online-Spiele **HTTPS** (lokales `http://localhost:3000` funktioniert nur am eigenen PC).
 
 Hier sind sichere und kostenlose Wege dafür:
 
@@ -42,7 +42,7 @@ Falls du schon ein kostenloses Tailscale-Konto nutzt, hast du zwei Varianten:
   tailscale funnel 3000
   ```
 - **Maximale Privatsphäre (nur eingeladene Freunde):**
-  Alle 6 installieren kostenlos Tailscale, treten demselben Tailnet bei und öffnen deine MagicDNS-HTTPS-Adresse (`tailscale serve 3000`).
+  Alle installieren kostenlos Tailscale, treten demselben Tailnet bei und öffnen deine MagicDNS-HTTPS-Adresse (`tailscale serve 3000`).
 
 ---
 
