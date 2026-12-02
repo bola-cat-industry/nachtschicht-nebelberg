@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [Unreleased]
+
+### Geändert
+- Express 5 statt 4 (Express 4 bekommt nur noch Wartungsupdates).
+
 ## [1.1.0] - 2026-12-02
 
 ### Neu
