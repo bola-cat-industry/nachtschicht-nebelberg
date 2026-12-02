@@ -88,11 +88,22 @@ export class EntityManager {
     if (act >= 4) {
       ensure('direktor', 'ballroom');
     }
+
+    // Big groups (7+ players) get company: an extra Kreischer from the start
+    // and a second Puppe from act 2, so ten people do not walk through the house.
+    if (this.bigGroup) {
+      const ensureExtra = (id, type, spawnRoom) => {
+        if (this.entities.some((e) => e.id === id)) return;
+        this.entities.push(this.createEntity(id, type, spawnRoom));
+      };
+      if (act >= 1) ensureExtra('ent_kreischer_big', 'kreischer', 'boiler');
+      if (act >= 2) ensureExtra('ent_puppe_big', 'puppe', 'morgue');
+    }
   }
 
   spawnRunnerNear(pos) {
     const activeRunners = this.entities.filter((e) => e.type === 'kreischer' && e.hp > 0);
-    if (activeRunners.length >= 3) return;
+    if (activeRunners.length >= (this.bigGroup ? 5 : 3)) return;
     const rm = pick(PATROL_ROOMS);
     const spawn = getRoomCenter(rm);
     const e = this.createEntity(`ent_runner_${this.runnerSeq++}`, 'kreischer', spawn);

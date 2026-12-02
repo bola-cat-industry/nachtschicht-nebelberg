@@ -45,6 +45,12 @@ const wss = new WebSocketServer({
   path: '/ws',
   // Largest legit message is a voice clip (< 180 kB base64).
   maxPayload: 256 * 1024,
+  // The world state is repetitive JSON and shrinks a lot when compressed.
+  // That matters because it all goes through the host's home upload.
+  perMessageDeflate: {
+    zlibDeflateOptions: { level: 3 },
+    threshold: 1024,
+  },
   verifyClient: ({ req }) => {
     const url = new URL(req.url, 'http://localhost');
     return keyMatches(url.searchParams.get('key'));

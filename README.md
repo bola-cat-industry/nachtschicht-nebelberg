@@ -5,9 +5,9 @@
 ![Three.js](https://img.shields.io/badge/Three.js-0.174-5a2a82)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A520.19-5a2a82)
 
-> **In short (English):** A trashy 3D co-op horror game for up to 6 players that runs in the browser, with proximity voice chat, random night-shift tasks and a retro PS1 look. One person runs `npm run online`, everyone else opens the invite link and clicks join. German only.
+> **In short (English):** A trashy 3D co-op horror game for up to 10 players that runs in the browser, with proximity voice chat, random night-shift tasks and a retro PS1 look. One person runs `npm run online`, everyone else opens the invite link and clicks join. German only.
 
-**Nachtschicht: Haus Nebelberg** ist ein trashiges 3D-Co-op-Horrorspiel für bis zu **6 Leute** direkt im Browser, mit **3D-Voice-Chat nach Entfernung**, zufälligen Aufträgen und Retro-PS1-Optik. Eine Person startet den Server auf ihrem Rechner, alle anderen spielen über einen Link mit, ohne etwas zu installieren.
+**Nachtschicht: Haus Nebelberg** ist ein trashiges 3D-Co-op-Horrorspiel für bis zu **10 Leute** direkt im Browser, mit **3D-Voice-Chat nach Entfernung**, zufälligen Aufträgen und Retro-PS1-Optik. Eine Person startet den Server auf ihrem Rechner, alle anderen spielen über einen Link mit, ohne etwas zu installieren.
 
 <p align="center">
   <img src="docs/screenshots/lobby.png" alt="Lobby mit drei Spielern: Raum-Code, Einladungslink kopieren, Raum abschließen und Entfernen-Knöpfe für den Host" width="720">
@@ -16,7 +16,7 @@
   <img src="docs/screenshots/einladung.png" alt="Einladungsansicht: Name ist vorausgefüllt, ein Klick auf Beitreten" width="355">
   <img src="docs/screenshots/schicht-tafel.png" alt="Schicht-Tafel mit Haupt- und Nebenaufträgen im Spiel" width="355">
 </p>
-<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.3.0.</sub>
+<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.4.0.</sub>
 
 ## Inhalt
 
@@ -24,6 +24,7 @@
 - [Herunterladen und starten](#herunterladen-und-starten)
 - [Mit Freunden online spielen](#mit-freunden-online-spielen)
 - [Steuerung](#steuerung)
+- [Mit vielen Leuten spielen](#mit-vielen-leuten-spielen)
 - [Zauber](#zauber)
 - [Wer darf mitspielen?](#wer-darf-mitspielen)
 - [Sicherheit und Datenschutz](#sicherheit-und-datenschutz)
@@ -102,6 +103,19 @@ Anderen Port nutzen: `PORT=3001 npm run online`. Weitere Wege (Tailscale, festes
 | TAB | Schicht-Tafel (Aufträge) |
 | T | Textchat (falls jemand kein Mikrofon hat) |
 | ESC | Pause und Einstellungen (Grafik, Lautstärke, Mikrofon) |
+
+## Mit vielen Leuten spielen
+
+Bis zu **10 Leute** passen in einen Raum. Ab 7 Personen wird das Haus voller: ein zusätzlicher Kreischer von Anfang an, ab Kapitel 2 eine zweite Puppe, mehr Kreischer auf einmal und pro Kapitel ein Nebenauftrag mehr, damit alle etwas zu tun haben.
+
+Was das für die Technik heißt:
+
+| Wer | Was bei 10 Leuten anfällt |
+|---|---|
+| **Host** (startet `npm run online`) | Spielserver auf dem eigenen Rechner. Gemessen rund **0,6 Mbit/s Upload** für den Spielzustand an alle, dazu der eigene Voice-Chat. Ein normaler Heim-Anschluss reicht. |
+| **Alle** | Der Voice-Chat läuft direkt zwischen den Browsern: Jeder hält 9 Verbindungen und schickt seine Stimme an jede, etwa 0,3 bis 0,4 Mbit/s Upload. Über WLAN oder Handy-Hotspot kann es bei 10 Leuten knacken, dann hilft ein Kabel oder ein Platz näher am Router. |
+
+Je mehr Leute, desto mehr Grafik auf einmal (Taschenlampen, Figuren). Auf schwachen Laptops in **ESC → Einstellungen** die Grafik herunterstellen.
 
 ## Zauber
 
