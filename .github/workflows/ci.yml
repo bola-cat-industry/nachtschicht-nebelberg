@@ -36,3 +36,19 @@ jobs:
           done
           curl -fsS http://localhost:3000/ | grep -q "<canvas"
           curl -fsS http://localhost:3000/api/ice-config | grep -q iceServers
+      - name: Check that the invite key protects the game
+        run: |
+          GAME_KEY=ci-secret PORT=3001 node server/index.js &
+          for _ in $(seq 1 20); do
+            curl -fsS http://localhost:3001/ > /dev/null && break
+            sleep 1
+          done
+          ws() {
+            curl -s --http1.1 -o /dev/null -w '%{http_code}' --max-time 3 \
+              -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+              -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+              "http://localhost:3001/ws$1" || true
+          }
+          test "$(ws '')" = 401
+          test "$(ws '?key=wrong')" = 401
+          test "$(ws '?key=ci-secret')" = 101

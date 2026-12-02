@@ -956,3 +956,13 @@ input, select {
   background: #47282b;
   border-color: #ffcf5c;
 }
+
+.invite-hint {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 14px;
+  line-height: 1.5;
+}

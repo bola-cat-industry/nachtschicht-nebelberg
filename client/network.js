@@ -3,6 +3,7 @@ export class NetworkClient {
     this.ws = null;
     this.handlers = new Map();
     this.connected = false;
+    this.key = '';
   }
 
   on(type, fn) {
@@ -19,7 +20,8 @@ export class NetworkClient {
     if (this.ws && this.ws.readyState <= 1) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${location.host}/ws`;
+      const query = this.key ? `?key=${encodeURIComponent(this.key)}` : '';
+      const url = `${proto}//${location.host}/ws${query}`;
       this.ws = new WebSocket(url);
 
       this.ws.onopen = () => {

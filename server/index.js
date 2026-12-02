@@ -15,10 +15,41 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 
 const PORT = Number(process.env.PORT) || 3000;
+// Optional access key. When set, only clients whose invite link carries ?key=<GAME_KEY> can join.
+const GAME_KEY = process.env.GAME_KEY || '';
+const MAX_ROOMS = 20;
+const ROOM_CODE_RE = /^[A-Z0-9]{1,6}$/;
+
+function keyMatches(given) {
+  if (!GAME_KEY) return true;
+  if (typeof given !== 'string') return false;
+  const a = crypto.createHash('sha256').update(given).digest();
+  const b = crypto.createHash('sha256').update(GAME_KEY).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 const app = express();
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  // Keeps the invite key in the URL from leaking to other sites.
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+  next();
+});
+
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({
+  server,
+  path: '/ws',
+  // Largest legit message is a voice clip (< 180 kB base64).
+  maxPayload: 256 * 1024,
+  verifyClient: ({ req }) => {
+    const url = new URL(req.url, 'http://localhost');
+    return keyMatches(url.searchParams.get('key'));
+  },
+});
 
 app.get('/api/ice-config', (_req, res) => {
   const iceServers = [
@@ -63,6 +94,9 @@ wss.on('connection', (ws) => {
   const playerId = crypto.randomUUID().slice(0, 8);
   let currentRoom = null;
 
+  // Without this, one broken or oversized frame would crash the whole server.
+  ws.on('error', () => ws.terminate());
+
   ws.on('message', (raw) => {
     let msg;
     try {
@@ -71,6 +105,8 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (!msg || typeof msg !== 'object') return;
+
     if (msg.type === MSG.JOIN_ROOM) {
       if (currentRoom) {
         currentRoom.removePlayer(playerId);
@@ -78,8 +114,16 @@ wss.on('connection', (ws) => {
       }
 
       let code = typeof msg.roomCode === 'string' ? msg.roomCode.trim().toUpperCase() : '';
+      if (code && !ROOM_CODE_RE.test(code)) {
+        ws.send(JSON.stringify({ type: MSG.ERROR, message: 'Ungültiger Raum-Code.' }));
+        return;
+      }
       if (!code) {
         code = generateRoomCode();
+      }
+      if (!rooms.has(code) && rooms.size >= MAX_ROOMS) {
+        ws.send(JSON.stringify({ type: MSG.ERROR, message: 'Server ist voll, bitte später nochmal.' }));
+        return;
       }
       if (!rooms.has(code)) {
         rooms.set(
@@ -101,7 +145,11 @@ wss.on('connection', (ws) => {
     }
 
     if (currentRoom) {
-      currentRoom.handleMessage(playerId, msg);
+      try {
+        currentRoom.handleMessage(playerId, msg);
+      } catch (err) {
+        console.error(`Message ${String(msg?.type).slice(0, 32)} failed:`, err.message);
+      }
     }
   });
 
@@ -134,9 +182,12 @@ server.listen(PORT, '0.0.0.0', () => {
   for (const ip of getLanIps()) {
     console.log(`  LAN:     http://${ip}:${PORT}`);
   }
-  console.log('  Hinweis: Für Mikrofon/Voice-Chat mit Freunden übers');
-  console.log('           Internet einfach per HTTPS tunneln, z.B.:');
-  console.log(`           cloudflared tunnel --url http://localhost:${PORT}`);
+  if (GAME_KEY) {
+    console.log('  Zugang:  nur mit Einladungslink (Schlüssel aktiv)');
+  } else {
+    console.log('  Tipp:    Mit Freunden übers Internet spielen:');
+    console.log('           npm run online');
+  }
   console.log('======================================================\n');
 });
 
