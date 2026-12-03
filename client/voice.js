@@ -1,6 +1,12 @@
 import { countWallOcclusions, getRoomAt } from '../shared/mapData.js';
 import { MSG } from '../shared/protocol.js';
 
+// A link that is not connected this long after it was set up (or that dropped
+// and did not recover) gets a fresh ICE negotiation from the offering side.
+const STUCK_RESTART_MS = 10000;
+const DISCONNECTED_RESTART_MS = 4000;
+const MAX_ICE_RESTARTS = 4;
+
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
@@ -22,6 +28,7 @@ export class VoiceManager {
     this.voiceLevel = 0;
     this.voiceVolume = 1.0;
     this.recorder = null;
+    this.clipInterval = null;
     this.lastClipSentAt = 0;
     this.onStatusChange = null;
     this.iceServers = [...ICE_SERVERS];
@@ -160,7 +167,8 @@ export class VoiceManager {
           // Ignore browser-specific codec errors
         }
       };
-      setInterval(tryCapture, 2400);
+      if (this.clipInterval) clearInterval(this.clipInterval);
+      this.clipInterval = setInterval(tryCapture, 2400);
     } catch {
       // Optional feature
     }
@@ -253,6 +261,14 @@ export class VoiceManager {
       wetGain: null,
       panner: null,
       directGain: null,
+      isOfferer: shouldOffer,
+      // Signals for one peer are handled strictly in order: an ICE candidate
+      // must not be applied while the offer it belongs to is still being set.
+      signalChain: Promise.resolve(),
+      // Candidates that arrive before the remote description is set.
+      pendingIce: [],
+      restarts: 0,
+      restartTimer: null,
     };
     this.peers.set(peerId, entry);
 
@@ -271,20 +287,71 @@ export class VoiceManager {
     };
 
     pc.ontrack = (ev) => {
+      // After an ICE restart the same track may be announced again.
+      if (entry.source) return;
       const stream = ev.streams[0] || new MediaStream([ev.track]);
       this.attachRemoteStream(peerId, stream);
     };
 
-    if (shouldOffer) {
-      pc.createOffer()
-        .then((offer) => pc.setLocalDescription(offer))
-        .then(() => {
-          this.net.send(MSG.WEBRTC_OFFER, { targetId: peerId, sdp: pc.localDescription });
-        })
-        .catch(() => {});
-    }
+    pc.onconnectionstatechange = () => {
+      const state = pc.connectionState;
+      if (state === 'connected') {
+        entry.restarts = 0;
+        this.clearRestartTimer(entry);
+      } else if (state === 'failed') {
+        this.restartIce(peerId);
+      } else if (state === 'disconnected') {
+        // Often recovers by itself within a second or two.
+        this.scheduleRestart(peerId, DISCONNECTED_RESTART_MS);
+      }
+    };
+
+    if (shouldOffer) this.sendOffer(peerId, false);
+    this.scheduleRestart(peerId, STUCK_RESTART_MS);
 
     return entry;
+  }
+
+  sendOffer(peerId, iceRestart) {
+    const entry = this.peers.get(peerId);
+    if (!entry) return;
+    const { pc } = entry;
+    if (pc.signalingState !== 'stable') return;
+    pc.createOffer(iceRestart ? { iceRestart: true } : undefined)
+      .then((offer) => pc.setLocalDescription(offer))
+      .then(() => {
+        this.net.send(MSG.WEBRTC_OFFER, { targetId: peerId, sdp: pc.localDescription });
+      })
+      .catch(() => {});
+  }
+
+  clearRestartTimer(entry) {
+    if (entry.restartTimer) {
+      clearTimeout(entry.restartTimer);
+      entry.restartTimer = null;
+    }
+  }
+
+  // Restarts ICE if the link is still not connected after `ms`.
+  scheduleRestart(peerId, ms) {
+    const entry = this.peers.get(peerId);
+    if (!entry) return;
+    this.clearRestartTimer(entry);
+    entry.restartTimer = setTimeout(() => {
+      entry.restartTimer = null;
+      if (this.peers.get(peerId) !== entry) return;
+      if (entry.pc.connectionState !== 'connected') this.restartIce(peerId);
+    }, ms);
+  }
+
+  // Only the offering side starts a new negotiation, so both ends never send
+  // offers at the same time. It checks again later in case this one fails too.
+  restartIce(peerId) {
+    const entry = this.peers.get(peerId);
+    if (!entry || !entry.isOfferer || entry.restarts >= MAX_ICE_RESTARTS) return;
+    entry.restarts += 1;
+    this.sendOffer(peerId, true);
+    this.scheduleRestart(peerId, STUCK_RESTART_MS);
   }
 
   attachRemoteStream(peerId, stream) {
@@ -347,28 +414,52 @@ export class VoiceManager {
     entry.directGain = directGain;
   }
 
-  async handleSignal(msg) {
+  handleSignal(msg) {
     const fromId = msg.fromId;
-    if (!fromId) return;
+    if (!fromId) return Promise.resolve();
     let entry = this.peers.get(fromId);
     if (!entry) {
       entry = this.createPeer(fromId, false);
     }
-    const { pc } = entry;
+    entry.signalChain = entry.signalChain.then(() => this.applySignal(entry, fromId, msg));
+    return entry.signalChain;
+  }
 
+  async applySignal(entry, fromId, msg) {
+    const { pc } = entry;
+    if (pc.signalingState === 'closed') return;
     try {
       if (msg.type === MSG.WEBRTC_OFFER && msg.sdp) {
         await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        await this.flushPendingIce(entry);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         this.net.send(MSG.WEBRTC_ANSWER, { targetId: fromId, sdp: pc.localDescription });
       } else if (msg.type === MSG.WEBRTC_ANSWER && msg.sdp) {
+        if (pc.signalingState !== 'have-local-offer') return; // late duplicate
         await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        await this.flushPendingIce(entry);
       } else if (msg.type === MSG.WEBRTC_ICE && msg.candidate) {
+        if (!pc.remoteDescription) {
+          entry.pendingIce.push(msg.candidate);
+          return;
+        }
         await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
       }
     } catch {
-      // Ignore transient ICE race errors
+      // A single bad candidate or a stale answer is not fatal; restarts cover the rest.
+    }
+  }
+
+  async flushPendingIce(entry) {
+    const list = entry.pendingIce;
+    entry.pendingIce = [];
+    for (const candidate of list) {
+      try {
+        await entry.pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch {
+        // Candidate from an older negotiation
+      }
     }
   }
 
@@ -431,11 +522,17 @@ export class VoiceManager {
   closePeer(peerId) {
     const entry = this.peers.get(peerId);
     if (!entry) return;
+    this.clearRestartTimer(entry);
     try {
+      entry.pc.onconnectionstatechange = null;
       entry.pc.close();
       if (entry.audioEl) {
         entry.audioEl.srcObject = null;
         entry.audioEl.remove();
+      }
+      // Without this the audio graph of every peer who ever left stays alive.
+      for (const node of [entry.source, entry.lowpass, entry.bandpass, entry.dryGain, entry.wetGain, entry.panner, entry.directGain]) {
+        node?.disconnect();
       }
     } catch {}
     this.peers.delete(peerId);
@@ -444,6 +541,10 @@ export class VoiceManager {
   destroy() {
     for (const pid of [...this.peers.keys()]) {
       this.closePeer(pid);
+    }
+    if (this.clipInterval) {
+      clearInterval(this.clipInterval);
+      this.clipInterval = null;
     }
     if (this.localStream) {
       this.localStream.getTracks().forEach((t) => t.stop());
