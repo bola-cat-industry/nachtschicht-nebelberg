@@ -36,6 +36,7 @@ export const ENTITY_META = {
   kreischer: { code: 'TYPE-19', title: 'DER KREISCHER', hp: 65, boss: false, weakpoint: 'KOPF' },
   direktor: { code: 'TYPE-00', title: 'DER DIREKTOR', hp: 420, boss: true, weakpoint: 'ROTES MONOKEL / KOPF' },
   daemon: { code: 'TYPE-66', title: 'BESCHWORENER HÖLLEN-DÄMON', hp: 220, boss: true, weakpoint: 'HÖRNER / GLÜHENDES HERZ' },
+  klon: { code: 'TYPE-??', title: 'DER KLON', hp: 80, boss: false, weakpoint: 'ER IST NICHT DEIN FREUND' },
   jester: { code: 'TYPE-77', title: 'DER SPRINGTEUFEL', hp: 340, boss: true, weakpoint: 'NUR WENN ER DRAUSSEN IST: KOPF' },
 };
 
@@ -415,10 +416,24 @@ export const ITEMS = {
   },
   ugly_baby: {
     id: 'ugly_baby',
-    name: 'Hässliches Baby',
+    name: 'Monster-Baby',
     price: 0,
     undroppable: true,
-    description: 'Belegt 1 Inventar-Slot und quäkt manchmal laut. Linksklick beruhigt es (+Nerven & Trinkgeld)!',
+    description: 'Hängt dir für immer in der Babytrage vor der Brust und belegt einen Platz. Sonst macht es nichts. Es glotzt nur.',
+  },
+  teleporter: {
+    id: 'teleporter',
+    name: 'Teleporter',
+    price: 60,
+    charges: 3,
+    description: '3 Ladungen. Linksklick: jemanden zu dir holen oder dich selbst irgendwohin im Haus schleudern.',
+  },
+  treat: {
+    id: 'treat',
+    name: 'Hundeleckerli',
+    price: 12,
+    charges: 5,
+    description: '5 Stück. Mit E am Hund verfüttern. Wer füttert, dem läuft der Hund hinterher.',
   },
 };
 
@@ -436,6 +451,8 @@ export const VENDING_STOCK = [
   'tea',
   'battery',
   'horn',
+  'teleporter',
+  'treat',
 ];
 
 export const ACT_CLOCK_LABELS = [

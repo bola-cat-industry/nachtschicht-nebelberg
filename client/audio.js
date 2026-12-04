@@ -395,6 +395,27 @@ export class SoundEngine {
         this.playTone(98, 1.1, 'sawtooth', 0.32);
         this.playTone(147, 0.9, 'triangle', 0.24);
         break;
+      case 'teleport':
+        this.playTone(220, 0.5, 'sine', 0.3, out, 1800);
+        this.playTone(1800, 0.5, 'triangle', 0.12, out, 300);
+        break;
+      case 'dog_bark':
+        [0, 180].forEach((d) => setTimeout(() => { this.playTone(320, 0.12, 'sawtooth', 0.35, out, 180); this.playNoise(0.1, 900, 0.25, out); }, d));
+        break;
+      case 'dog_growl':
+        this.playTone(85, 0.9, 'sawtooth', 0.25, out, 70);
+        this.playNoise(0.9, 160, 0.15, out);
+        break;
+      case 'dog_whine':
+        this.playTone(900, 0.6, 'sine', 0.18, out, 620);
+        break;
+      case 'dog_happy':
+        [0, 120, 240].forEach((d) => setTimeout(() => this.playTone(520, 0.08, 'triangle', 0.22, out, 700), d));
+        break;
+      case 'clone_say':
+        // No recording of that person: the browser's own voice says the line.
+        if (extra.text) this.speakBMovie(extra.text, 1.1, 1.0);
+        break;
       case 'bear_trap':
         this.playNoise(0.08, 3200, 0.6, out);
         this.playTone(900, 0.12, 'square', 0.4, out, 300);

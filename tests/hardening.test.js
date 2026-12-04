@@ -108,19 +108,16 @@ describe('critical fixes 1.6.1', () => {
     }
   });
 
-  test('rocking the ugly baby pays out at most every 30 s', (t) => {
-    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  // Since 1.8.0 the monster baby does nothing at all, so it cannot be farmed.
+  test('using the monster baby never pays out', () => {
     const room = roomWithPlayer();
     room.startMatch();
     room.stopLoop();
     const p = room.players.get('p0');
     p.slots[0] = { itemId: 'ugly_baby' };
     p.activeSlot = 0;
-    const coins = p.coins;
+    const before = { coins: p.coins, sanity: p.sanity };
     for (let i = 0; i < 20; i++) room.useActiveItem(p, {});
-    assert.equal(p.coins, coins + 10);
-    t.mock.timers.tick(30001);
-    room.useActiveItem(p, {});
-    assert.equal(p.coins, coins + 20);
+    assert.deepEqual({ coins: p.coins, sanity: p.sanity }, before);
   });
 });

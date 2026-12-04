@@ -23,6 +23,57 @@ function makeNametagSprite(name, y = 2.08) {
   return sprite;
 }
 
+// White speech bubble above a talking clone. Wide enough for a whole sentence.
+function makeSpeechBubble(text) {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 72;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(245, 240, 230, 0.92)';
+  ctx.fillRect(8, 6, 496, 52);
+  ctx.beginPath();
+  ctx.moveTo(240, 58);
+  ctx.lineTo(256, 70);
+  ctx.lineTo(272, 58);
+  ctx.fill();
+  ctx.fillStyle = '#1a1014';
+  ctx.font = 'bold 24px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text.slice(0, 34), 256, 32);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  sprite.scale.set(2.4, 0.34, 1);
+  sprite.position.set(0, 2.5, 0);
+  return sprite;
+}
+
+// A small green monster baby with one huge eye and two horns, in a red sling.
+function buildMonsterBaby() {
+  const g = new THREE.Group();
+  const sling = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.14), litMaterial({ color: 0x8a1f2a }));
+  const strap = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.6, 0.04), litMaterial({ color: 0x8a1f2a }));
+  strap.position.set(0, 0.3, 0.09);
+  strap.rotation.z = 0.5;
+  const skin = litMaterial({ color: 0x6da34a });
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), skin);
+  head.position.set(0, 0.22, -0.03);
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffee }));
+  eye.position.set(0, 0.24, -0.15);
+  const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0x8a0010 }));
+  pupil.position.set(0.01, 0.24, -0.21);
+  const hornMat = litMaterial({ color: 0xe8dcc0 });
+  const h1 = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.1, 5), hornMat);
+  h1.position.set(-0.08, 0.37, -0.02);
+  h1.rotation.z = 0.4;
+  const h2 = h1.clone();
+  h2.position.x = 0.08;
+  h2.rotation.z = -0.4;
+  g.add(sling, strap, head, eye, pupil, h1, h2);
+  return g;
+}
+
 // Small rat body shown instead of the human while the rat curse is active.
 // It keeps a mouth that moves with the voice, so the rat can still talk.
 function buildRat(name) {
@@ -216,6 +267,12 @@ export function createPlayerAvatar(playerData) {
   rat.hit.userData.interactId = playerData.id;
   root.add(rat.grp);
 
+  // Monster baby in a baby carrier on the chest, shown while it is in the inventory.
+  const baby = buildMonsterBaby();
+  baby.position.set(0, 1.0, -0.3);
+  baby.visible = false;
+  root.add(baby);
+
   root.userData = {
     torso,
     leftLeg,
@@ -230,6 +287,7 @@ export function createPlayerAvatar(playerData) {
     walkPhase: 0,
     humanParts: [torso, leftLeg, rightLeg, headGroup, arm, nametag],
     nametag,
+    baby,
     rat,
   };
 
@@ -246,6 +304,8 @@ export function updatePlayerAvatar(avatar, state, dt, fx = {}) {
   const ud = avatar.userData;
   const isRat = Boolean(state.isRat);
   for (const part of ud.humanParts) part.visible = !isRat;
+  ud.baby.visible = !isRat && Boolean(state.slots?.some((s) => s && s.itemId === 'ugly_baby'));
+  if (ud.baby.visible) ud.baby.rotation.z = Math.sin(performance.now() * 0.004) * 0.12;
   ud.rat.grp.visible = isRat;
 
   // Size spells (giant / tiny) and crouch squish. Rats keep their own size.
@@ -460,6 +520,23 @@ export function createEntityMesh(type) {
     const e2 = e1.clone();
     e2.position.x = 0.09;
     g.add(body, chest, head, hornL, hornR, e1, e2);
+  } else if (type === 'klon') {
+    // A blank, pale mannequin copy with black holes for eyes.
+    const pale = litMaterial({ color: 0xd8d4cc });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.72, 0.34), pale);
+    body.position.y = 0.96;
+    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.6, 0.22), pale);
+    legs.position.y = 0.3;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.42, 0.44), pale);
+    head.position.y = 1.54;
+    const holeMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    const h1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.03), holeMat);
+    h1.position.set(-0.1, 1.6, -0.22);
+    const h2 = h1.clone();
+    h2.position.x = 0.1;
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.03), holeMat);
+    mouth.position.set(0, 1.44, -0.22);
+    g.add(body, legs, head, h1, h2, mouth);
   } else if (type === 'jester') {
     // Springteufel: a big painted box with a crank, and a jester on a spring inside.
     const box = new THREE.Group();
@@ -596,6 +673,21 @@ export function updateEntityVisual(container, state, dt) {
   } else {
     if (ud.disguiseAvatar) ud.disguiseAvatar.visible = false;
     ud.monsterMesh.visible = true;
+  }
+
+  // Speech bubble ("Folg mir!") while a clone talks.
+  if (state.say !== ud.sayText) {
+    ud.sayText = state.say;
+    if (ud.sayBubble) {
+      container.remove(ud.sayBubble);
+      ud.sayBubble.material.map.dispose();
+      ud.sayBubble.material.dispose();
+      ud.sayBubble = null;
+    }
+    if (state.say) {
+      ud.sayBubble = makeSpeechBubble(state.say);
+      container.add(ud.sayBubble);
+    }
   }
 
   // Wind-up before a throw: the weapon is raised over the head.

@@ -51,6 +51,7 @@ export class WorldScene {
     this.oilMeshes = new Map();
     this.projectileMeshes = new Map();
     this.furnaceFires = new Map();
+    this.petMeshes = new Map();
     this.trapMeshes = new Map();
     this.civilianMeshes = new Map();
     this.entityMeshes = new Map();
@@ -65,6 +66,28 @@ export class WorldScene {
     this.buildArchitecture();
     this.buildDecorAndTerminals();
     this.decorMeshes = buildDecorMeshes(this.scene);
+    this.buildSky();
+  }
+
+  // Night sky for the balcony and terrace: a dome of stars and a moon that
+  // follows the camera. Indoors, walls and ceilings hide it on their own.
+  buildSky() {
+    const sky = new THREE.Group();
+    const pts = [];
+    for (let i = 0; i < 500; i++) {
+      const u = Math.random() * Math.PI * 2;
+      const v = Math.random() * 0.45 * Math.PI;
+      pts.push(Math.cos(u) * Math.sin(v) * 55, Math.cos(v) * 55, Math.sin(u) * Math.sin(v) * 55);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    sky.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xdfe6ff, size: 0.22, fog: false })));
+    const moon = new THREE.Mesh(new THREE.SphereGeometry(3.2, 16, 12), new THREE.MeshBasicMaterial({ color: 0xf3edd2, fog: false }));
+    moon.position.set(-32, 34, 14);
+    sky.add(moon);
+    sky.renderOrder = -1;
+    this.scene.add(sky);
+    this.sky = sky;
   }
 
   // One group per floor for walls, floors, ceilings and doors, so floors the
@@ -122,12 +145,14 @@ export class WorldScene {
         }
       }
 
-      // Ceiling (skip cutout above stairs on floor 0 & 1)
+      // Ceiling (skip cutout above stairs on floor 0 & 1). Outdoor areas have none.
       const ceilMat = litMaterial({ map: this.tex.ceiling, roughness: 0.95 });
       const upperCutouts = FLOOR_CUTOUTS.filter(
         (c) => c.floor === r.floor + 1 && c.x1 >= r.x1 - 0.1 && c.x2 <= r.x2 + 0.1
       );
-      if (upperCutouts.length === 0) {
+      if (r.theme === 'outdoor') {
+        // open sky
+      } else if (upperCutouts.length === 0) {
         const ceilMesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), ceilMat);
         ceilMesh.rotation.x = Math.PI / 2;
         ceilMesh.position.set(cx, yCeil, cz);
@@ -181,12 +206,14 @@ export class WorldScene {
       return wallMats[theme];
     };
 
+    const railMat = litMaterial({ color: 0x2c2a2e });
     for (const w of WALLS) {
       const lenX = w.x2 - w.x1;
       const lenZ = w.z2 - w.z1;
-      const h = w.isHeader ? 1.55 : WALL_HEIGHT;
+      // Outdoor edges are a waist-high railing (the collision stays a full wall).
+      const h = w.isHeader ? 1.55 : w.railing ? 1.1 : WALL_HEIGHT;
       const yPos = getFloorY(w.floor) + (w.isHeader ? WALL_HEIGHT - h * 0.5 : h * 0.5);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(lenX, h, lenZ), getWallMat(w.theme));
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(lenX, h, lenZ), w.railing ? railMat : getWallMat(w.theme));
       mesh.position.set((w.x1 + w.x2) * 0.5, yPos, (w.z1 + w.z2) * 0.5);
       this.floorLayer(w.floor).add(mesh);
     }
@@ -722,6 +749,7 @@ export class WorldScene {
     }
 
     this.assignLightPool(playerPos, curFloor, isCctvMode, state);
+    if (this.sky) this.sky.position.set(playerPos.x, playerPos.y, playerPos.z);
     // Draw only what can be seen: the current floor, plus the floors above and
     // below while standing in a stairwell (you look through the stair opening).
     const here = getRoomAt(playerPos.x, playerPos.y, playerPos.z);
@@ -919,6 +947,26 @@ export class WorldScene {
       if (!seenCivs.has(id)) {
         this.dynamicGroup.remove(grp);
         this.civilianMeshes.delete(id);
+      }
+    }
+
+    // 8a0. The dog.
+    const seenPets = new Set();
+    for (const pet of state.pets || []) {
+      seenPets.add(pet.id);
+      let mesh = this.petMeshes.get(pet.id);
+      if (!mesh) {
+        mesh = makeDog(pet);
+        this.dynamicGroup.add(mesh);
+        this.petMeshes.set(pet.id, mesh);
+        mesh.position.set(pet.x, pet.y, pet.z);
+      }
+      updateDog(mesh, pet, dt);
+    }
+    for (const [id, mesh] of this.petMeshes.entries()) {
+      if (!seenPets.has(id)) {
+        this.dynamicGroup.remove(mesh);
+        this.petMeshes.delete(id);
       }
     }
 
@@ -1262,6 +1310,7 @@ export class WorldScene {
       ...this.interactables,
       ...this.crateMeshes.values(),
       ...this.wallSpellMeshes.values(),
+      ...[...this.petMeshes.values()].map((m) => m.userData.hit),
       ...[...this.trapMeshes.values()].filter((m) => m.userData.interactKind && m.userData.armed),
       ...this.propMeshes.values(),
       ...this.dropMeshes.values(),
@@ -1272,6 +1321,93 @@ export class WorldScene {
 
 const ROOM_MAP_LOOKUP = Object.fromEntries(ROOMS.map((r) => [r.id, r]));
 const ROOM_LIGHT_POOL = 6;
+
+// The dog: a scruffy brown mutt with a wagging tail and a name tag that shows its mood.
+function makeDog(pet) {
+  const grp = new THREE.Group();
+  // A little self-glow so the dog does not vanish in dark rooms.
+  const fur = litMaterial({ color: 0x9a6a42, emissive: 0x2a1a0e });
+  const dark = litMaterial({ color: 0x4a2e18, emissive: 0x140c06 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.8), fur);
+  body.position.y = 0.48;
+  const head = new THREE.Group();
+  head.position.set(0, 0.72, -0.48);
+  const skull = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.28, 0.3), fur);
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.2), dark);
+  snout.position.set(0, -0.05, -0.2);
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.04), new THREE.MeshBasicMaterial({ color: 0x111111 }));
+  nose.position.set(0, -0.01, -0.31);
+  const earL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.1), dark);
+  earL.position.set(-0.15, 0.06, 0.02);
+  const earR = earL.clone();
+  earR.position.x = 0.15;
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  const e1 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.02), eyeMat);
+  e1.position.set(-0.08, 0.05, -0.16);
+  const e2 = e1.clone();
+  e2.position.x = 0.08;
+  head.add(skull, snout, nose, earL, earR, e1, e2);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.32), dark);
+  tail.position.set(0, 0.6, 0.48);
+  tail.rotation.x = -0.6;
+  grp.add(body, head, tail);
+  const legs = [];
+  for (const [x, z] of [[-0.12, -0.3], [0.12, -0.3], [-0.12, 0.3], [0.12, 0.3]]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.32, 0.09), dark);
+    leg.position.set(x, 0.16, z);
+    grp.add(leg);
+    legs.push(leg);
+  }
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 1.2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  hit.position.y = 0.45;
+  hit.userData = { interactKind: 'dog', interactId: pet.id, label: `E: ${pet.name}` };
+  grp.add(hit);
+  grp.userData = { tail, head, legs, hit, phase: 0, tagKey: '' };
+  return grp;
+}
+
+function updateDog(mesh, pet, dt) {
+  const ud = mesh.userData;
+  const before = mesh.position.clone();
+  mesh.position.lerp(new THREE.Vector3(pet.x, pet.y, pet.z), Math.min(1, dt * 10));
+  mesh.rotation.y = pet.yaw;
+  const moving = before.distanceTo(mesh.position) > 0.005;
+  ud.phase += dt * (moving ? 16 : 0);
+  ud.legs.forEach((l, i) => (l.rotation.x = moving ? Math.sin(ud.phase + (i % 2) * Math.PI) * 0.6 : 0));
+  // Wagging when happy, tail down when hungry, stiff and shaking when angry.
+  const t = performance.now() * 0.001;
+  ud.tail.rotation.y = pet.mood === 'happy' ? Math.sin(t * 18) * 0.6 : 0;
+  ud.tail.rotation.x = pet.mood === 'hungry' ? 0.5 : -0.6;
+  ud.head.position.x = pet.mood === 'angry' ? Math.sin(t * 40) * 0.02 : 0;
+  const key = `${pet.name}:${pet.mood}`;
+  if (ud.tagKey !== key) {
+    ud.tagKey = key;
+    if (ud.tag) mesh.remove(ud.tag);
+    const moodText = pet.mood === 'angry' ? ' (sauer!)' : pet.mood === 'hungry' ? ' (hungrig)' : '';
+    ud.tag = makeTextSprite(`${pet.name}${moodText}`, pet.mood === 'angry' ? '#ff8a7a' : '#f5e7c9');
+    ud.tag.position.y = 1.25;
+    mesh.add(ud.tag);
+  }
+}
+
+function makeTextSprite(text, color = '#f5e7c9') {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 48;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(12, 6, 232, 34);
+  ctx.fillStyle = color;
+  ctx.font = 'bold 20px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text.slice(0, 20), 128, 24);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  sprite.scale.set(1.1, 0.21, 1);
+  return sprite;
+}
 
 // Bear trap: two jaw rings on a plate. Armed = open and flat, sprung = jaws up.
 function makeBearTrap() {

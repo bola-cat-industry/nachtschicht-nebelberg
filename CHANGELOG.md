@@ -2,6 +2,16 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.8.0] - 2026-12-04
+
+### Neu
+- **Teleporter:** drei Ladungen, holt eine andere Person direkt vor dich oder schickt dich in einen zufälligen Raum. Liegt einmal im Haus und steht im Automaten.
+- **Ein Hund:** wohnt jede Runde woanders, folgt nach E, knurrt bei Monstern in der Nähe und erkennt Klone. Er braucht Hundeleckerli. Hungrig winselt er, sauer bellt er laut (lockt Monster an) und beißt. Wer ihn füttert, dem läuft er hinterher. Leckerli liegen im Haus und stehen im Automaten.
+- **Monster-Baby:** Die Frage heißt jetzt „Annehmen oder Töten“. Angenommen sitzt das kleine Monster für immer in der Babytrage vor der Brust, für alle sichtbar, belegt einen Platz und macht sonst nichts. Kein Schreien mehr.
+- **Klone:** Ab Kapitel 2 taucht ab und zu ein Klon eines Mitspielers auf. Er sieht genauso aus, ruft mit dessen aufgenommener Stimme (oder mit der Computerstimme) Sätze wie „Folg mir!“ und läuft voraus. Wer ihm zu dicht folgt, wird schwer getroffen. Ein Schuss entlarvt ihn.
+- **Die eigene Stimme:** Manchmal hört man nur selbst einen eigenen Sprachschnipsel aus der Dunkelheit.
+- **Draußen:** Balkon am Ballsaal (OG) und Terrasse am Speisesaal (EG) ohne Decke, mit Geländer, Sternenhimmel und Mond.
+
 ## [1.7.0] - 2026-12-03
 
 ### Neu

@@ -121,6 +121,9 @@ export function setupMatchVariety(room) {
   drop('crypt_key', key1);
   drop('crypt_key', pick(KEY_ROOMS_ANY.filter((r) => r !== key1)));
   for (const r of shuffle(FUEL_ROOMS.filter((f) => f !== furnaceRoom)).slice(0, 2)) drop('lighter_fuel', r);
+  // Dog treats and one teleporter somewhere in the house.
+  for (const r of shuffle(['kitchen', 'dining', 'laundry', 'greenhouse', 'freezer', 'terrace']).slice(0, 2)) drop('treat', r);
+  drop('teleporter', pick(['library', 'operating', 'power', 'attic_play', 'balcony', 'ward_a']));
 
   // 3. Barricaded doors (break them open with E, an axe is faster).
   room.barricadedDoors = chooseBarricades();
