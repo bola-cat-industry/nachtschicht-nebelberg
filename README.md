@@ -16,7 +16,7 @@
   <img src="docs/screenshots/einladung.png" alt="Einladungsansicht: Name ist vorausgefüllt, ein Klick auf Beitreten" width="355">
   <img src="docs/screenshots/schicht-tafel.png" alt="Schicht-Tafel mit Haupt- und Nebenaufträgen im Spiel" width="355">
 </p>
-<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.7.0.</sub>
+<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.8.0.</sub>
 
 ## Inhalt
 
@@ -127,6 +127,11 @@ Je mehr Leute, desto mehr Grafik auf einmal (Taschenlampen, Figuren). Auf schwac
 - **Fallen:** Bärenfallen halten fest und machen Lärm, Falltüren schicken einen eine Etage tiefer. Wer mit der Taschenlampe auf den Boden schaut, sieht sie rechtzeitig. Monster tappen übrigens auch hinein.
 - **Die Monster** halten mehr aus und treffen härter. Einige werfen mit dem, was sie in der Hand haben. Wer früh genug zur Seite springt, weicht aus.
 - **Der Springteufel** ist selten und gefährlich. Wer eine Spieluhr hört, die immer schneller wird, sollte sich beeilen.
+- **Draußen:** ein Balkon am Ballsaal und eine Terrasse am Speisesaal, mit Sternenhimmel und Mond.
+- **Ein Hund** wohnt im Haus. Mit E lockt man ihn an, dann läuft er hinterher und knurrt, wenn etwas in der Nähe ist. Er braucht aber regelmäßig Hundeleckerli. Ohne wird er sauer, bellt das ganze Haus zusammen und beißt. Wer ihn füttert, dem gehört er.
+- **Der Teleporter** holt jemanden zu dir oder schleudert dich selbst irgendwohin. Drei Ladungen.
+- **Das Monster-Baby:** Wer es annimmt, trägt es für immer in der Babytrage vor der Brust. Es belegt einen Platz und macht sonst nichts.
+- **Nicht jeder, der wie ein Freund aussieht und „Folg mir!“ ruft, ist auch einer.** Und manchmal hört man im Dunkeln seine eigene Stimme.
 
 ## Schicksalsfragen
 
