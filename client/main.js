@@ -962,6 +962,30 @@ function openDilemmaModal(msg) {
   });
 }
 
+function openTeleporterModal() {
+  const others = (latestWorld?.players || []).filter((p) => p.id !== myId && p.alive);
+  openModal('Teleporter', (body) => {
+    const info = document.createElement('p');
+    info.textContent = 'Eine Ladung. Wen holst du zu dir, oder willst du selbst irgendwohin?';
+    body.appendChild(info);
+    const opts = document.createElement('div');
+    opts.className = 'dilemma-options';
+    const button = (label, payload) => {
+      const btn = document.createElement('button');
+      btn.className = 'dilemma-btn';
+      btn.textContent = label;
+      btn.onclick = () => {
+        net.send(MSG.USE_ITEM, payload);
+        closeModal();
+      };
+      opts.appendChild(btn);
+    };
+    for (const p of others) button(`${p.name} herholen`, { mode: 'pull', targetId: p.id });
+    button('Mich zufällig wegteleportieren', { mode: 'random' });
+    body.appendChild(opts);
+  });
+}
+
 function openShiftBoardModal() {
   if (!latestWorld) return;
   openModal('Schicht-Tafel · Laufende Protokolle', (body) => {
@@ -1275,6 +1299,10 @@ document.addEventListener('mousedown', (e) => {
   if (activeSlot?.itemId === 'polaroid') {
     takePolaroidSnapshot();
   }
+  if (activeSlot?.itemId === 'teleporter') {
+    openTeleporterModal();
+    return;
+  }
   net.send(MSG.USE_ITEM, {});
 });
 
@@ -1525,7 +1553,7 @@ function updateHud(me) {
             : `${s.ammo ?? 0}/${s.reserve ?? 0}`
           : def.battery
           ? `${Math.round(s.battery)}%`
-          : (s.itemId === 'salt' || def.isSpellbook)
+          : (s.itemId === 'salt' || def.isSpellbook || def.charges)
           ? `${s.charges ?? 3}x`
           : 'Bereit';
         div.append(h('strong', {}, `[${idx + 1}] ${def.name}`), h('br'), h('span', { className: 'muted' }, extra));
@@ -1683,6 +1711,21 @@ function animate(now) {
     const rp = remotePlayers.find((p) => p.id === id);
     if (rp?.isRat) info.seenAsRat = true;
     else if (info.seenAsRat) myRatVictims.delete(id);
+  }
+
+  // Dog label depends on who you are to it.
+  for (const pet of latestWorld.pets || []) {
+    const hit = world.petMeshes.get(pet.id)?.userData.hit;
+    if (!hit) continue;
+    const hasTreat = me?.slots?.some((s) => s && s.itemId === 'treat');
+    const ownerName = (latestWorld.players || []).find((p) => p.id === pet.ownerId)?.name;
+    hit.userData.label = hasTreat
+      ? `E: ${pet.name} ein Leckerli geben`
+      : !pet.ownerId
+      ? `E: ${pet.name} anlocken`
+      : pet.ownerId === myId
+      ? `E: ${pet.name} kraulen`
+      : `${pet.name} gehört ${ownerName || 'jemand anderem'} (Leckerli zum Überreden)`;
   }
 
   // Raycast interaction target
