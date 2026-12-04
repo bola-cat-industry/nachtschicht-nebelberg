@@ -108,8 +108,8 @@ function wrapAngle(a) {
 // Minimum gap per player for messages that every other player receives.
 const CHAT_COOLDOWN_MS = 400;
 const POLAROID_COOLDOWN_MS = 2000;
-const VOICE_CLIP_COOLDOWN_MS = 8000;
-const BABY_REWARD_COOLDOWN_MS = 30000; // rocking the ugly baby: +10 gold/nerves at most this often // the client sends at most one every 9.5 s
+const VOICE_CLIP_COOLDOWN_MS = 8000; // the client sends at most one every 9.5 s
+const BABY_REWARD_COOLDOWN_MS = 30000; // rocking the ugly baby: +10 gold/nerves at most this often
 
 // True (and the time is recorded) when enough time passed since the last action.
 function cooldownOk(p, field, ms) {
