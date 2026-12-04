@@ -475,6 +475,11 @@ export const ROOMS = [
 
 export const ROOM_MAP = Object.fromEntries(ROOMS.map((r) => [r.id, r]));
 
+// East-west edge of the playable world, half a metre inside the outermost rooms.
+// Derived from the rooms so a new wing is reachable without touching resolveMovement.
+export const WORLD_MIN_X = Math.min(...ROOMS.map((r) => r.x1)) + 0.5;
+export const WORLD_MAX_X = Math.max(...ROOMS.map((r) => r.x2)) - 0.5;
+
 /**
  * Durchgänge zwischen angrenzenden Räumen.
  * type: 'door' (schwenkbare Tür), 'open' (offener Durchgang), 'locked' (erst verschlossen), 'secret' (Geheimtür)
@@ -988,8 +993,8 @@ export function resolveMovement(prevX, prevY, prevZ, nextX, nextZ, doorsState = 
     }
   }
 
-  // Clamp outer world bounds
-  x = Math.max(-31.5, Math.min(31.5, x));
+  // Clamp outer world bounds (east-west from the room map, see WORLD_MIN_X)
+  x = Math.max(WORLD_MIN_X, Math.min(WORLD_MAX_X, x));
   z = Math.max(-25.5, Math.min(21.5, z));
 
   const y = getSupportY(x, z, prevY);

@@ -432,8 +432,9 @@ export class EntityManager {
           const dist = Math.hypot(dx, dz);
           if (dist < 18 && Math.abs(e.y - p.y) < 2.2) {
             const toEntYaw = Math.atan2(-dx, -dz);
-            let diff = Math.abs(toEntYaw - p.yaw);
-            while (diff > Math.PI) diff = Math.abs(diff - Math.PI * 2);
+            // Smallest angle between the two directions, without a loop.
+            let diff = Math.abs(toEntYaw - p.yaw) % (Math.PI * 2);
+            if (diff > Math.PI) diff = Math.PI * 2 - diff;
             if (diff < 0.72 && hasLineOfSight(p, e, doorsState)) {
               watched = true;
               break;
