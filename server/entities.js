@@ -161,6 +161,82 @@ export class EntityManager {
     return hit;
   }
 
+  // Klon: looks and talks like a real player. It keeps a few steps ahead and
+  // asks people to follow it. Whoever stays right behind it for 1.5 s gets hit
+  // hard, then the clone vanishes.
+  spawnClone(original) {
+    if (this.entities.some((e) => e.type === 'klon' && e.hp > 0)) return null;
+    this.entities = this.entities.filter((e) => !(e.type === 'klon' && e.hp <= 0));
+    const far = PATROL_ROOMS.filter((id) => {
+      const c = getRoomCenter(id);
+      return [...this.room.players.values()].every((p) => Math.hypot(p.x - c.x, (p.y - c.y) * 2, p.z - c.z) > 22);
+    });
+    const e = this.createEntity(`ent_klon_${this.runnerSeq++}`, 'klon', pick(far.length ? far : PATROL_ROOMS));
+    e.disguise = { playerId: original.id, name: original.name, color: original.color, hat: original.hat, role: original.role, revealed: false };
+    e.followTimer = 0;
+    e.speakTimer = 2;
+    this.entities.push(e);
+    return e;
+  }
+
+  updateClone(e, livingPlayers, doorsState, dt) {
+    if (e.despawnTimer > 0) {
+      e.despawnTimer -= dt;
+      if (e.despawnTimer <= 0) {
+        e.hp = 0;
+        e.respawnTimer = 9999;
+        e.despawn = true;
+      }
+      return 0;
+    }
+    const near = livingPlayers
+      .map((p) => ({ p, d: Math.hypot(p.x - e.x, (p.y - e.y) * 1.6, p.z - e.z) }))
+      .sort((a, b) => a.d - b.d)[0];
+    e.state = 'patrol';
+    if (!near || near.d > 26) {
+      e.followTimer = 0;
+      return 2.2;
+    }
+
+    e.speakTimer -= dt;
+    if (e.speakTimer <= 0 && near.d < 18) {
+      e.speakTimer = 5 + Math.random() * 3;
+      this.room.cloneSpeak(e);
+    }
+
+    if (near.d < 3.0) {
+      e.followTimer += dt;
+      if (e.followTimer >= 1.5) {
+        this.cloneStrike(e, near.p);
+        return 0;
+      }
+    } else {
+      e.followTimer = Math.max(0, e.followTimer - dt * 0.5);
+    }
+
+    // Keep a few steps ahead: walk away when someone comes close, wait otherwise.
+    if (near.d < 7) {
+      if (!e.leadTarget || Math.hypot(e.leadTarget.x - e.x, e.leadTarget.z - e.z) < 1.5) {
+        const far = PATROL_ROOMS.map((id) => getRoomCenter(id)).filter((c) => Math.abs(c.y - e.y) < 1 && Math.hypot(c.x - near.p.x, c.z - near.p.z) > 14);
+        e.leadTarget = far.length ? pick(far) : getRoomCenter(pick(PATROL_ROOMS));
+        e.path = [];
+      }
+      e.targetPos = e.leadTarget;
+      return 3.9;
+    }
+    e.yaw = Math.atan2(-(near.p.x - e.x), -(near.p.z - e.z));
+    e.targetPos = { x: e.x, y: e.y, z: e.z };
+    return 0;
+  }
+
+  cloneStrike(e, victim) {
+    e.disguise.revealed = true;
+    e.despawnTimer = 1.6;
+    this.room.damagePlayer(victim, Math.round(70 * ENEMY_DMG_MUL), e);
+    this.room.broadcastSound('jester_pop', e.x, e.y, e.z, 30);
+    this.room.broadcastFeed(`Das war nicht ${e.disguise.name}! ${victim.name} ist einem Klon gefolgt.`, 'danger');
+  }
+
   // Springteufel: crawls as a box while its tune speeds up, then pops out and hunts.
   updateJester(e, livingPlayers, doorsState, dt) {
     e._target = this.findDetectablePlayer(e, livingPlayers, e.popped ? 34 : 26, doorsState);
@@ -215,6 +291,11 @@ export class EntityManager {
 
   revealDoppelganger(e) {
     if (!e.disguise || e.disguise.revealed) return;
+    if (e.type === 'klon') {
+      e.disguise.revealed = true;
+      this.room.broadcastFeed(`Getroffen! Das war nur ein Klon von ${e.disguise.name}.`, 'good');
+      return;
+    }
     e.disguise.revealed = true;
     e.stunTimer = 0.7;
     this.room.broadcastSound('jumpscare', e.x, e.y, e.z, 22, { variant: 'mimic_reveal' });
@@ -278,7 +359,7 @@ export class EntityManager {
 
     if (e.hp <= 0) {
       e.state = 'dead';
-      e.respawnTimer = e.isRunner ? 9999 : e.type === 'jester' ? 150 : e.boss ? 38 : 24;
+      e.respawnTimer = e.isRunner || e.type === 'klon' ? 9999 : e.type === 'jester' ? 150 : e.boss ? 38 : 24;
       e.popped = false;
       e.tempo = JESTER_MIN_TEMPO;
       e.windupTimer = 0;
@@ -343,6 +424,7 @@ export class EntityManager {
 
     for (const e of this.entities) {
       if (e.speakingTimer > 0) e.speakingTimer = Math.max(0, e.speakingTimer - dt);
+      if (e.sayTimer > 0) e.sayTimer = Math.max(0, e.sayTimer - dt);
       if (e.oilSlowTimer > 0) e.oilSlowTimer = Math.max(0, e.oilSlowTimer - dt);
       if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - dt);
       if (e.actionCooldown > 0) e.actionCooldown = Math.max(0, e.actionCooldown - dt);
@@ -405,8 +487,8 @@ export class EntityManager {
         }
       }
 
-      // First-sight HOTD2 Boss / Type Intro trigger
-      if (!e.introduced) {
+      // First-sight HOTD2 Boss / Type Intro trigger (never for a clone: the card would give it away)
+      if (!e.introduced && e.type !== 'klon') {
         for (const p of livingPlayers) {
           if (!p.hidingSpotId && Math.hypot(p.x - e.x, (p.y - e.y) * 1.4, p.z - e.z) < 13 && hasLineOfSight(p, e, doorsState)) {
             e.introduced = true;
@@ -543,6 +625,9 @@ export class EntityManager {
       } else if (e.type === 'jester') {
         moveSpeed = this.updateJester(e, livingPlayers, doorsState, dt);
         targetPlayer = e._target;
+      } else if (e.type === 'klon') {
+        moveSpeed = this.updateClone(e, livingPlayers, doorsState, dt);
+        if (e.despawn) continue;
       }
 
       moveSpeed *= ENEMY_SPEED_MUL;
@@ -618,7 +703,7 @@ export class EntityManager {
       // Attack / Locker-Rip / Doppelgänger Devour check
       for (const p of livingPlayers) {
         const d = Math.hypot(p.x - e.x, (p.y - e.y) * 1.4, p.z - e.z);
-        if (d < 1.45 && e.attackCooldown <= 0 && !(e.type === 'jester' && !e.popped)) {
+        if (d < 1.45 && e.attackCooldown <= 0 && !(e.type === 'jester' && !e.popped) && e.type !== 'klon') {
           // Hidden players are safe unless spotted or loud!
           if (p.hidingSpotId && !p.spottedWhileHiding && p.voiceLevel <= 0.32) {
             continue;

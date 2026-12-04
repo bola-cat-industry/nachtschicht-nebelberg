@@ -13,12 +13,12 @@ export const DILEMMAS = [
   {
     id: 'ugly_baby',
     portrait: 'ugly_baby',
-    title: 'SCHICKSALSWAHL: DAS HÄSSLICHE BABY',
-    prompt: 'In einem verstaubten Wäschekorb liegt ein unfassbar hässliches, schielendes Baby. Es grunzt dich hoffnungsvoll an. Was tust du?',
+    title: 'SCHICKSALSWAHL: DAS MONSTER-BABY',
+    prompt: 'In einem Wäschekorb liegt ein kleines Monster-Baby mit einem riesigen Auge und zwei Hörnchen. Es grunzt dich hoffnungsvoll an. Was tust du?',
     timeoutSec: 20,
     options: [
-      { id: 'save', label: 'Baby retten (belegt dauerhaft 1 Inventar-Platz)' },
-      { id: 'abandon', label: 'Liegen lassen' },
+      { id: 'save', label: 'Annehmen (es kommt in die Babytrage und bleibt für immer)' },
+      { id: 'abandon', label: 'Töten' },
     ],
   },
   {
@@ -224,14 +224,14 @@ export function resolveDilemma(room, p, dilemmaId, choiceId) {
       room.awardScore(p, 400, true);
       room.broadcastSound('rescue_fanfare', p.x, p.y, p.z, 22);
       severity = 'good';
-      outcomeText = `${n} rettet das hässliche Baby! +60 Gold und +20 HP für alle.`;
+      outcomeText = `${n} nimmt das Monster-Baby an. Es sitzt jetzt für immer in der Babytrage vor ${n}s Brust. +60 Gold und +20 HP für alle.`;
       break;
     }
     case 'ugly_baby:abandon': {
       const s = fate(room, 'bighead', p, [p], 150, 210);
       fate(room, 'squeaky', p, [p], 150, 210);
       room.broadcastSound('baby_cry', p.x, p.y, p.z, 30);
-      outcomeText = `${n} lässt das Baby liegen. Der Baby-Geist markiert ${n} mit Riesenkopf und Quietschschuhen, damit alle es sehen (${fmt(s)}).`;
+      outcomeText = `${n} hat das Monster-Baby getötet. Seine Monster-Mama verflucht ${n} mit Riesenkopf und Quietschschuhen, damit alle es sehen (${fmt(s)}).`;
       break;
     }
 

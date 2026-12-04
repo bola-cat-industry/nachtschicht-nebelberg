@@ -639,7 +639,7 @@ const WALL_OBSTACLES = [...WORLD_TERMINALS, ...HIDING_SPOTS, ...SUPPLY_CRATES, .
 
 // Finds a free spot on a room wall, away from doorways, corners and wall objects.
 export function pickWallSpot(usedRoomIds = new Set()) {
-  const rooms = ROOMS.filter((r) => !r.id.startsWith('stair') && r.id !== 'lobby' && !usedRoomIds.has(r.id));
+  const rooms = ROOMS.filter((r) => !r.id.startsWith('stair') && r.id !== 'lobby' && r.theme !== 'outdoor' && !usedRoomIds.has(r.id));
   for (let attempt = 0; attempt < 60; attempt++) {
     const r = pick(rooms);
     if (!r) return null;

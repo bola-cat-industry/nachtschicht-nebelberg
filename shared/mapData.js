@@ -471,7 +471,36 @@ export const ROOMS = [
     lightColor: 0xffa24a,
     lightIntensity: 1.0,
   },
+
+  // ======================== DRAUSSEN (seit 1.8.0) ========================
+  // theme 'outdoor': no ceiling, low railings instead of walls (see client/world.js).
+  {
+    id: 'balcony',
+    name: 'Balkon am Ballsaal',
+    sign: 'BALKON',
+    floor: 2,
+    x1: -38, z1: -6, x2: -30, z2: 6,
+    theme: 'outdoor',
+    surface: 'tile',
+    reverb: 0.1,
+    lightColor: 0x8ea2d8,
+    lightIntensity: 0.6,
+  },
+  {
+    id: 'terrace',
+    name: 'Terrasse',
+    sign: 'TERRASSE',
+    floor: 1,
+    x1: -30, z1: 12, x2: -16, z2: 20,
+    theme: 'outdoor',
+    surface: 'wood',
+    reverb: 0.1,
+    lightColor: 0x8ea2d8,
+    lightIntensity: 0.6,
+  },
 ];
+
+export const OUTDOOR_THEMES = new Set(['outdoor']);
 
 export const ROOM_MAP = Object.fromEntries(ROOMS.map((r) => [r.id, r]));
 
@@ -488,6 +517,9 @@ export const DOORWAYS = [
   { id: 'd_lobby_north', a: 'lobby', b: 'eg_north_hall', axis: 'z', pos: -6, center: 0, width: 2.6, type: 'open' },
   { id: 'd_sw_dining', a: 'stair_west_eg', b: 'dining', axis: 'x', pos: -16, center: -1.5, width: 2.2, type: 'door' },
   { id: 'd_dining_kitchen', a: 'dining', b: 'kitchen', axis: 'z', pos: -6, center: -23, width: 2.0, type: 'door' },
+  // Draußen
+  { id: 'd_ball_balcony', a: 'ballroom', b: 'balcony', axis: 'x', pos: -30, center: 0, width: 2.2, type: 'door' },
+  { id: 'd_dining_terrace', a: 'dining', b: 'terrace', axis: 'z', pos: 12, center: -23, width: 2.4, type: 'door' },
   // Westflügel (Garten)
   { id: 'd_dining_winter', a: 'dining', b: 'wintergarden', axis: 'x', pos: -30, center: 3, width: 2.2, type: 'door' },
   { id: 'd_kitchen_green', a: 'kitchen', b: 'greenhouse', axis: 'x', pos: -30, center: -12, width: 1.8, type: 'door' },
@@ -679,6 +711,8 @@ function buildWalls() {
 
       const wallPieces = splitInterval(a, b, holes);
       const theme = touching[0].theme;
+      // Only outdoor rooms on this stretch: draw a low railing, still solid.
+      const railing = touching.every((s) => s.theme === 'outdoor');
 
       for (const [ws, we] of wallPieces) {
         if (axis === 'x') {
@@ -689,6 +723,7 @@ function buildWalls() {
             x2: pos + WALL_THICK * 0.5,
             z2: we,
             theme,
+            railing,
             axis: 'x',
           });
         } else {
@@ -699,6 +734,7 @@ function buildWalls() {
             x2: we,
             z2: pos + WALL_THICK * 0.5,
             theme,
+            railing,
             axis: 'z',
           });
         }
@@ -1306,6 +1342,7 @@ const DECOR_BY_THEME = {
   kitchen: ['counter', 'shelf', 'counter'],
   attic: ['trunk', 'crate', 'rocking_horse', 'wardrobe', 'crate'],
   garden: ['plant_bed', 'planter', 'potting_table', 'planter', 'plant_bed'],
+  outdoor: ['bench', 'planter', 'plant', 'bench'],
 };
 
 // Halls and corridors only get small things, so nobody gets stuck.

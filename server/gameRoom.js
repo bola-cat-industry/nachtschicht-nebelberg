@@ -23,6 +23,7 @@ import {
 import {
   DOORWAYS,
   ROOM_MAP,
+  ROOMS,
   WORLD_TERMINALS,
   HIDING_SPOTS,
   SUPPLY_CRATES,
@@ -39,7 +40,8 @@ import { QuestDirector, SECRET_TICS } from './quests.js';
 import { EntityManager } from './entities.js';
 import { DILEMMAS, resolveDilemma } from './dilemmas.js';
 import { clearFates, fatesForClient, hasFate, updateFates } from './fates.js';
-import { FURNACES, setupMatchVariety } from './variety.js';
+import { FURNACES, randomFloorSpot, setupMatchVariety } from './variety.js';
+import { interactDog, petsForClient, spawnDog, updatePets } from './pets.js';
 import {
   createSpellState,
   getSpell,
@@ -49,6 +51,9 @@ import {
   rollWallCount,
   rollWallSpellId,
 } from './spells.js';
+
+// Rooms behind locked, secret or breachable doors: no teleporting in there.
+const SEALED_ROOM_IDS = new Set(DOORWAYS.filter((d) => ['locked', 'secret', 'breachable'].includes(d.type)).map((d) => d.b));
 
 // Fate questions are rare: the first after 2.5 to 3.5 minutes, then every 4 to 6.
 const firstDilemmaDelay = () => 150 + Math.random() * 60;
@@ -137,6 +142,8 @@ export class GameRoom {
     this.projectileSeq = 1;
     // Per match: active furnace, barricaded doors, traps (see variety.js).
     this.activeFurnace = 'term_garden_furnace';
+    this.pets = [];
+    this.cloneTimer = 0;
     this.barricadedDoors = [];
     this.traps = [];
     // World state: slow-changing parts are only sent when they change, when
@@ -406,7 +413,6 @@ export class GameRoom {
       ratOrphanTimer: 0,
       sizeScale: 1,
       sizeTimer: 0,
-      babyCryTimer: 22,
       secretTic: isPlayingJoin ? pick(SECRET_TICS) : null,
       secretProgress: 0,
       secretDone: false,
@@ -816,6 +822,8 @@ export class GameRoom {
 
     // Furnace, keys, fuel, barricades and traps differ every match.
     setupMatchVariety(this);
+    spawnDog(this);
+    this.cloneTimer = 150 + Math.random() * 90;
 
     this.entities = new EntityManager(this);
     this.entities.bigGroup = this.players.size >= BIG_GROUP;
@@ -857,7 +865,6 @@ export class GameRoom {
       p.screamTick = 0;
       p.slowTimer = 0;
       this.clearPlayerMagic(p);
-      p.babyCryTimer = 22;
       p.stats = {
         loudSeconds: 0,
         damageTaken: 0,
@@ -999,6 +1006,7 @@ export class GameRoom {
   resetToLobby() {
     this.stopLoop();
     clearFates(this);
+    this.pets = [];
     this.phase = 'lobby';
     this.pinkNightmareTimer = 0;
     this.alarmTimer = 0;
@@ -1227,6 +1235,8 @@ export class GameRoom {
 
     this.updateProjectiles(dt);
     this.updateTraps(dt);
+    updatePets(this, dt);
+    this.updateClones(dt);
 
     this.entities.update(
       dt,
@@ -1341,17 +1351,6 @@ export class GameRoom {
         p.screamTick = 0;
         this.entities.emitNoise(p.x, p.y, p.z, 22, 1.5, p.id);
         this.broadcastSound('squeak', p.x, p.y, p.z, 20);
-      }
-    }
-
-    // Ugly Baby crying timer while held in inventory!
-    if (p.alive && p.slots.some((s) => s && s.itemId === 'ugly_baby')) {
-      p.babyCryTimer -= dt;
-      if (p.babyCryTimer <= 0) {
-        p.babyCryTimer = 22 + Math.random() * 10;
-        this.entities.emitNoise(p.x, p.y, p.z, 24, 1.6, p.id);
-        this.broadcastSound('baby_cry', p.x, p.y, p.z, 24);
-        this.broadcastFeed(`WÄÄÄH!! ${p.name}s hässliches Baby schreit! (Linksklick zum Beruhigen)`, 'warn');
       }
     }
 
@@ -1823,6 +1822,90 @@ export class GameRoom {
     if (p.hp <= 0) this.handlePlayerDeath(p);
   }
 
+  // ---------------------------------------------------------- teleporter
+  // mode 'pull': bring another living player to you. mode 'random': fling
+  // yourself to a random open room. Each use costs one charge.
+  useTeleporter(p, slot, msg) {
+    const mode = msg?.mode === 'pull' ? 'pull' : msg?.mode === 'random' ? 'random' : null;
+    if (!mode) return;
+    let target = null;
+    if (mode === 'pull') {
+      target = this.players.get(msg.targetId);
+      if (!target || target.id === p.id || !target.alive || target.disconnected) {
+        this.sendTo(p.id, MSG.ERROR, { message: 'Diese Person kann der Teleporter gerade nicht greifen.' });
+        return;
+      }
+    }
+    slot.charges = (slot.charges ?? 1) - 1;
+    if (slot.charges <= 0) p.slots[p.slots.indexOf(slot)] = null;
+
+    const dropCarry = (pl) => {
+      if (!pl.carryingHeavyId) return;
+      const prop = this.quests.props.find((pr) => pr.id === pl.carryingHeavyId);
+      if (prop?.carriers) prop.carriers = prop.carriers.filter((c) => c !== pl.id);
+      pl.carryingHeavyId = null;
+    };
+
+    if (mode === 'pull') {
+      dropCarry(target);
+      target.hidingSpotId = null;
+      this.broadcastSound('teleport', target.x, target.y, target.z, 18);
+      // Land just in front of the user, but never inside a wall.
+      const fx = p.x - Math.sin(p.yaw) * 1.2;
+      const fz = p.z - Math.cos(p.yaw) * 1.2;
+      const res = resolveMovement(p.x, p.y, p.z, fx, fz, this.doorsState, 0.36);
+      Object.assign(target, { x: res.x, y: res.y, z: res.z });
+      this.broadcastSound('teleport', target.x, target.y, target.z, 18);
+      this.broadcastFeed(`${p.name} hat ${target.name} mit dem Teleporter zu sich geholt!`, 'important');
+      return;
+    }
+
+    const open = ROOMS.filter((r) => !r.id.startsWith('stair_') && !SEALED_ROOM_IDS.has(r.id));
+    let spot = null;
+    let roomName = '';
+    for (let i = 0; i < 10 && !spot; i++) {
+      const r = open[Math.floor(Math.random() * open.length)];
+      spot = randomFloorSpot(r.id);
+      roomName = r.name;
+    }
+    if (!spot) return;
+    dropCarry(p);
+    p.hidingSpotId = null;
+    this.broadcastSound('teleport', p.x, p.y, p.z, 18);
+    Object.assign(p, { x: spot.x, y: spot.y, z: spot.z });
+    this.broadcastSound('teleport', p.x, p.y, p.z, 18);
+    this.broadcastFeed(`${p.name} hat sich wegteleportiert und ist jetzt in: ${roomName}.`, 'info');
+  }
+
+  // ------------------------------------------------------------- clones
+  updateClones(dt) {
+    if (this.quests.act < 2) return;
+    this.cloneTimer -= dt;
+    if (this.cloneTimer > 0) return;
+    this.cloneTimer = 180 + Math.random() * 120;
+    const candidates = [...this.players.values()].filter((p) => p.alive && !p.disconnected && !p.isRat);
+    if (candidates.length === 0) return;
+    const original = candidates[Math.floor(Math.random() * candidates.length)];
+    if (this.entities.spawnClone(original)) {
+      // No announcement on purpose: the clone should be a surprise.
+    }
+  }
+
+  // The clone says "follow me" with the copied person's real recorded voice,
+  // or with the browser's speech voice if that person has no recording.
+  cloneSpeak(e) {
+    const lines = ['Hey, hier lang!', 'Folg mir, schnell!', 'Komm, ich hab den Ausgang gefunden!', 'Bleib dicht hinter mir.', 'Psst. Folg mir.', 'Hier ist es sicher, komm!'];
+    e.sayText = lines[Math.floor(Math.random() * lines.length)];
+    e.sayTimer = 3.5;
+    const clips = this.voiceClipsByPlayer.get(e.disguise.playerId);
+    if (clips && clips.length > 0) {
+      const clip = clips[Math.floor(Math.random() * clips.length)];
+      this.broadcast(MSG.VOICE_MIMIC, { x: e.x, y: e.y, z: e.z, fromName: e.disguise.name, mime: clip.mime, data: clip.data, disguised: true });
+    } else {
+      this.broadcastSound('clone_say', e.x, e.y, e.z, 18, { text: e.sayText });
+    }
+  }
+
   // ---------------------------------------------------------- barricades
   hitBarricade(p, d, st) {
     if (!p.alive || p.isRat) return;
@@ -2040,7 +2123,7 @@ export class GameRoom {
       this.sendTo(p.id, MSG.ERROR, { message: 'Nicht genug Trinkgeld-Münzen!' });
       return;
     }
-    if (!this.giveItem(p, itemId, 100, (itemId === 'salt' || def.isSpellbook) ? 3 : 1)) {
+    if (!this.giveItem(p, itemId, 100, def.charges || ((itemId === 'salt' || def.isSpellbook) ? 3 : 1))) {
       this.sendTo(p.id, MSG.ERROR, { message: 'Inventar voll! Wirf erst etwas mit Q weg.' });
       return;
     }
@@ -2288,15 +2371,23 @@ export class GameRoom {
         break;
       }
 
+      case 'teleporter': {
+        this.useTeleporter(p, slot, msg);
+        break;
+      }
+
+      case 'treat': {
+        const dog = this.pets.find((d) => Math.hypot(d.x - p.x, d.z - p.z) < 2.6 && Math.abs(d.y - p.y) < 1.6);
+        if (dog) interactDog(this, p, dog.id);
+        else this.sendTo(p.id, MSG.EVENT_FEED, { text: 'Hier ist kein Hund. Du isst kurz selbst eins. Schmeckt nach Pappe.', level: 'info' });
+        break;
+      }
+
       case 'ugly_baby': {
-        p.babyCryTimer = 38;
-        p.sanity = Math.min(100, p.sanity + 10);
-        p.coins += 10;
-        p.stats.coinsEarned += 10;
-        this.broadcastSound('sip', p.x, p.y, p.z, 8);
+        // The monster baby does nothing. That is the joke.
         this.sendTo(p.id, MSG.EVENT_FEED, {
-          text: 'Du schaukelst das hässliche Baby… es kichert gruselig und ist erstmal still! (+10 Nerven, +10 Gold)',
-          level: 'good',
+          text: pick(['Das Monster-Baby glotzt dich an und sabbert.', 'Das Monster-Baby blinzelt mit seinem einen Auge.', 'Das Monster-Baby macht nichts. Wie immer.']),
+          level: 'info',
         });
         break;
       }
@@ -2365,6 +2456,11 @@ export class GameRoom {
 
     if (p.isRat && ['crate', 'dropped_item', 'prop', 'civilian', 'wall_spell'].includes(targetKind)) {
       this.ratRefuse(p);
+      return;
+    }
+
+    if (targetKind === 'dog') {
+      interactDog(this, p, targetId);
       return;
     }
 
@@ -3269,6 +3365,21 @@ export class GameRoom {
   }
 
   triggerVoiceMimic(entity, targetPlayer) {
+    // Sometimes the house copies you: only you hear your own voice, from the dark.
+    const own = this.voiceClipsByPlayer.get(targetPlayer.id);
+    if (own && own.length > 0 && Math.random() < 0.35) {
+      const clip = own[Math.floor(Math.random() * own.length)];
+      this.sendTo(targetPlayer.id, MSG.VOICE_MIMIC, {
+        x: entity.x,
+        y: entity.y,
+        z: entity.z,
+        fromName: targetPlayer.name,
+        mime: clip.mime,
+        data: clip.data,
+        disguised: true,
+      });
+      return;
+    }
     if (this.voiceClips.length > 0) {
       const otherClips = this.voiceClips.filter((c) => c.fromId !== targetPlayer.id);
       const clip = pick(otherClips.length > 0 ? otherClips : this.voiceClips);
@@ -3406,6 +3517,7 @@ export class GameRoom {
         disguise: e.disguise,
         speaking: e.speakingTimer > 0,
         windup: e.windupTimer > 0,
+        say: e.sayTimer > 0 ? e.sayText : null,
         ...(e.type === 'jester' ? { tempo: Number(e.tempo.toFixed(2)), popped: e.popped } : {}),
       }));
 
@@ -3473,6 +3585,7 @@ export class GameRoom {
       alarmActive: this.alarmTimer > 0,
       pinkNightmare: this.pinkNightmareTimer > 0,
       fates: fatesForClient(this),
+      pets: petsForClient(this),
       projectiles: this.projectiles.map((pr) => ({
         id: pr.id,
         kind: pr.kind,
