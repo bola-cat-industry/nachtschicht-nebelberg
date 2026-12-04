@@ -55,8 +55,8 @@ export class EntityManager {
       code: meta.code,
       title: meta.title,
       boss: meta.boss,
-      hp: Math.round(meta.hp * ENEMY_HP_MUL),
-      maxHp: Math.round(meta.hp * ENEMY_HP_MUL),
+      hp: Math.round(meta.hp * ENEMY_HP_MUL * this.hpMul()),
+      maxHp: Math.round(meta.hp * ENEMY_HP_MUL * this.hpMul()),
       x: pos.x,
       y: pos.y,
       z: pos.z,
@@ -159,6 +159,15 @@ export class EntityManager {
       }
     }
     return hit;
+  }
+
+  lobbyIsSafe() {
+    return !this.room.quests.unlockedFlags.finalSyncActive && !this.room.settings?.modifiers?.noSafeLobby;
+  }
+
+  hpMul() {
+    const d = this.room.settings?.difficulty;
+    return d === 'easy' ? 0.8 : d === 'nightmare' ? 1.3 : 1;
   }
 
   // Klon: looks and talks like a real player. It keeps a few steps ahead and
@@ -540,7 +549,7 @@ export class EntityManager {
         for (const p of livingPlayers) {
           const dist = Math.hypot(p.x - e.x, (p.y - e.y) * 1.4, p.z - e.z);
           if (p.hidingSpotId && p.voiceLevel <= 0.32) continue;
-          const noise = Math.max(p.voiceLevel * 1.5, p.sprinting ? 0.85 : 0, p.talkingRadio ? 0.45 : 0);
+          const noise = Math.max(p.voiceLevel * 1.5, p.sprinting ? (p.charId === 'reinigung' ? 0.25 : 0.85) : 0, p.talkingRadio ? 0.45 : 0);
           const score = noise * Math.max(0, 1 - dist / 24);
           if (score > bestScore) {
             bestScore = score;
@@ -644,7 +653,7 @@ export class EntityManager {
         if (e.throwCooldown <= 0) {
           const d = Math.hypot(targetPlayer.x - e.x, targetPlayer.z - e.z);
           const tRoom = getRoomAt(targetPlayer.x, targetPlayer.y, targetPlayer.z);
-          const safeLobby = tRoom?.id === 'lobby' && !this.room.quests.unlockedFlags.finalSyncActive;
+          const safeLobby = tRoom?.id === 'lobby' && this.lobbyIsSafe();
           if (
             d >= 4 &&
             d <= weapon.range &&
@@ -663,6 +672,14 @@ export class EntityManager {
       }
 
       if (e.oilSlowTimer > 0) moveSpeed *= 0.48;
+
+      // Durchsage (Rezeption): the monster walks to the announced room and ignores players on the way.
+      if (e.lureTimer > 0) {
+        e.lureTimer -= dt;
+        targetPlayer = null;
+        e.targetPos = e.lure;
+        moveSpeed = Math.max(moveSpeed, 3.5);
+      }
 
       if (targetPlayer) {
         e.targetPos = { x: targetPlayer.x, y: targetPlayer.y, z: targetPlayer.z };
@@ -711,7 +728,7 @@ export class EntityManager {
           }
 
           const pRoom = getRoomAt(p.x, p.y, p.z);
-          if (pRoom && pRoom.id === 'lobby' && !this.room.quests.unlockedFlags.finalSyncActive && e.type !== 'puppe') {
+          if (pRoom && pRoom.id === 'lobby' && this.lobbyIsSafe() && e.type !== 'puppe') {
             continue;
           }
 
@@ -783,7 +800,7 @@ export class EntityManager {
     let bestDist = maxRange;
     for (const p of players) {
       const rm = getRoomAt(p.x, p.y, p.z);
-      if (rm && rm.id === 'lobby' && !this.room.quests.unlockedFlags.finalSyncActive) continue;
+      if (rm && rm.id === 'lobby' && this.lobbyIsSafe()) continue;
       if (p.hidingSpotId) {
         const loudInLocker = p.voiceLevel > 0.32 && Math.hypot(p.x - e.x, p.z - e.z) < 12;
         if (!p.spottedWhileHiding && !loudInLocker) continue;
@@ -791,6 +808,7 @@ export class EntityManager {
       const d = Math.hypot(p.x - e.x, (p.y - e.y) * 1.6, p.z - e.z);
       // Rats are small and quick: monsters only notice them up close.
       if (p.isRat && d > maxRange * 0.4) continue;
+      if (p.perks?.includes('sneaky') && d > maxRange * 0.8) continue;
       // Monster magnet (fate): noticed from further away and preferred as prey.
       const magnet = hasFate(this.room, p, 'magnet');
       if (magnet && d > maxRange * 1.6) continue;

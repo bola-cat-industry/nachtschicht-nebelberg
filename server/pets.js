@@ -102,7 +102,8 @@ export function updatePets(room, dt) {
       dog.ownerId = null;
     }
 
-    if (dog.ownerId) dog.hunger = Math.max(0, dog.hunger - DOG_HUNGER_PER_SEC * dt);
+    // The kitchen help always has a snack: the dog gets hungry half as fast.
+    if (dog.ownerId) dog.hunger = Math.max(0, dog.hunger - DOG_HUNGER_PER_SEC * dt * (owner?.charId === 'kuechenhilfe' ? 0.5 : 1));
     const before = dog.mood;
     dog.mood = moodFor(dog);
     if (before !== 'angry' && dog.mood === 'angry') {

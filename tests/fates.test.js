@@ -18,6 +18,8 @@ function playing(names = ['Max', 'Lena', 'Tom']) {
     room.addPlayer(ws, `p${i}`, name, `client-fate-${i}0000`);
     return ws;
   });
+  // Fixed character without starting gear, so tests do not depend on chance.
+  for (const pl of room.players.values()) pl.charId ??= 'nachtportier';
   room.startMatch();
   room.stopLoop();
   const ps = names.map((_, i) => room.players.get(`p${i}`));
@@ -168,6 +170,8 @@ describe('fates', () => {
   test('a new match clears all fates', () => {
     const { room, ps } = playing();
     addFate(room, 'clones', ps[0], null, 300);
+    // Fixed character without starting gear, so tests do not depend on chance.
+    for (const pl of room.players.values()) pl.charId ??= 'nachtportier';
     room.startMatch();
     room.stopLoop();
     assert.equal(room.fates.length, 0);

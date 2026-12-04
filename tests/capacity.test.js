@@ -43,6 +43,8 @@ describe('ten players', () => {
     for (const phase of ['lobby', 'match']) {
       const { room } = roomWith(10);
       if (phase === 'match') {
+        // Fixed character without starting gear, so tests do not depend on chance.
+        for (const pl of room.players.values()) pl.charId ??= 'nachtportier';
         room.startMatch();
         room.stopLoop();
       }
@@ -67,6 +69,8 @@ describe('ten players', () => {
 describe('difficulty grows with the group', () => {
   function startedWith(n) {
     const { room } = roomWith(n);
+    // Fixed character without starting gear, so tests do not depend on chance.
+    for (const pl of room.players.values()) pl.charId ??= 'nachtportier';
     room.startMatch();
     room.stopLoop();
     return room;
