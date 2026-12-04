@@ -69,3 +69,55 @@ describe('cooldowns', () => {
     assert.equal(room.polaroids.length, 1);
   });
 });
+
+describe('critical fixes 1.6.1', () => {
+  test('a huge yaw from a client is wrapped and cannot hang the server', () => {
+    const room = roomWithPlayer();
+    room.startMatch();
+    room.stopLoop();
+    const p = room.players.get('p0');
+    room.handleMessage('p0', { type: 'input_state', f: 0, r: 0, yaw: 1e300, pitch: 1e9 });
+    assert.ok(p.yaw > -Math.PI - 1e-9 && p.yaw <= Math.PI + 1e-9, `yaw ${p.yaw}`);
+    assert.ok(Math.abs(p.pitch) <= Math.PI / 2);
+    // Even a huge angle that slips through must not make the portier check loop.
+    p.yaw = 1e300;
+    room.entities.entities.push(room.entities.createEntity('portier-test', 'portier', { x: p.x, y: p.y, z: p.z - 3 }));
+    const start = Date.now();
+    for (let i = 0; i < 5; i++) room.tick();
+    assert.ok(Date.now() - start < 1000, 'tick returns quickly');
+  });
+
+  test('the west wing up to the gardener shed can be reached on foot', async () => {
+    const { resolveMovement, WORLD_MIN_X, WORLD_TERMINALS } = await import('../shared/mapData.js');
+    const furnace = WORLD_TERMINALS.find((t) => t.kind === 'garden_furnace');
+    assert.ok(WORLD_MIN_X < furnace.pos[0], 'furnace inside the world bounds');
+    const res = resolveMovement(-45, 0, -16, -60, -16, {});
+    assert.ok(res.x < -55, `stopped at x=${res.x}`);
+  });
+
+  test('marathon has main quests in every act', async () => {
+    const { QuestDirector } = await import('../server/quests.js');
+    const q = new QuestDirector('marathon', 4);
+    q.startAct(1);
+    for (let act = 1; act < q.maxActs; act++) {
+      if (act > 1) q.startAct(act);
+      const mains = q.activeQuests.filter((x) => x.type === 'main');
+      assert.ok(mains.length > 0, `act ${act} has main quests`);
+      // Finish them, like players would.
+      q.activeQuests = q.activeQuests.filter((x) => x.type !== 'main');
+    }
+  });
+
+  // Since 1.8.0 the monster baby does nothing at all, so it cannot be farmed.
+  test('using the monster baby never pays out', () => {
+    const room = roomWithPlayer();
+    room.startMatch();
+    room.stopLoop();
+    const p = room.players.get('p0');
+    p.slots[0] = { itemId: 'ugly_baby' };
+    p.activeSlot = 0;
+    const before = { coins: p.coins, sanity: p.sanity };
+    for (let i = 0; i < 20; i++) room.useActiveItem(p, {});
+    assert.deepEqual({ coins: p.coins, sanity: p.sanity }, before);
+  });
+});

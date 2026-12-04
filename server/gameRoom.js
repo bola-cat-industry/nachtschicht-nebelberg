@@ -103,6 +103,13 @@ function sanitizeName(name) {
     .slice(0, 18);
 }
 
+// Angle in (-PI, PI]. Clients may send any finite number; huge values would
+// otherwise make angle maths elsewhere loop for a very long time.
+function wrapAngle(a) {
+  const t = (a + Math.PI) % (Math.PI * 2);
+  return (t <= 0 ? t + Math.PI * 2 : t) - Math.PI;
+}
+
 // Minimum gap per player for messages that every other player receives.
 const CHAT_COOLDOWN_MS = 400;
 const POLAROID_COOLDOWN_MS = 2000;
@@ -614,8 +621,8 @@ export class GameRoom {
           r: Math.max(-1, Math.min(1, Number(msg.r) || 0)),
           sprint: Boolean(msg.sprint),
           crouch: Boolean(msg.crouch),
-          yaw: Number.isFinite(msg.yaw) ? msg.yaw : p.yaw,
-          pitch: Number.isFinite(msg.pitch) ? msg.pitch : p.pitch,
+          yaw: Number.isFinite(msg.yaw) ? wrapAngle(msg.yaw) : p.yaw,
+          pitch: Number.isFinite(msg.pitch) ? Math.max(-Math.PI / 2, Math.min(Math.PI / 2, msg.pitch)) : p.pitch,
         };
         p.yaw = p.input.yaw;
         p.pitch = p.input.pitch;

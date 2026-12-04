@@ -28,6 +28,17 @@ Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelo
 ### Intern
 - `npm run lint` prüft vor jedem Build auf nicht vorhandene Namen. Ein fehlender Import baute bisher fehlerfrei, ließ das Spiel aber im Browser abstürzen.
 
+## [1.6.1] - 2026-12-03
+
+### Behoben
+- **Westflügel erreichbar:** Wintergarten, Gewächshaus, Friedhofsweg und Gärtnerhaus mit dem Verbrennungsofen sind wieder zu Fuß erreichbar. Vorher hielt eine unsichtbare Wand alle kurz hinter der alten Hausgrenze auf, und die Leiche ließ sich nicht verbrennen. Die Weltgrenze ergibt sich jetzt aus den Räumen der Karte.
+- **Server-Absturz durch Blickrichtung:** Ein Client konnte mit einem extrem großen Blickwinkel den ganzen Server einfrieren. Blickwinkel werden jetzt beim Empfang normalisiert, und die Prüfung beim Portier kommt ohne Schleife aus.
+- **Marathon hing in Kapitel 4:** Der Modus braucht mehr Hauptaufträge als es Vorlagen gibt. Kapitel 4 startete ohne Hauptauftrag und konnte so nie enden. Erledigte Vorlagen kommen jetzt wieder in den Topf.
+- **Hässliches Baby:** Schaukeln beruhigt es weiterhin jederzeit, gibt Gold und Nerven aber nur noch alle 30 Sekunden statt bei jedem Klick.
+- **Sprachchat zuverlässiger:** Signale zu einer Person werden jetzt der Reihe nach verarbeitet, und Verbindungsdaten, die zu früh ankommen, werden zwischengespeichert statt verworfen. Vorher blieben bei vielen Leuten gleichzeitig einzelne Verbindungen stumm.
+- **Sprachchat erholt sich:** Bricht eine Verbindung ab oder kommt sie nach 10 Sekunden nicht zustande, wird sie neu ausgehandelt (bis zu viermal).
+- Verlässt jemand den Raum, werden seine Audio-Bausteine im Browser wieder freigegeben.
+
 ## [1.6.0] - 2026-12-03
 
 ### Neu
