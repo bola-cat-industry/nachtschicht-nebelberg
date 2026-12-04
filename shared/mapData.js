@@ -908,6 +908,7 @@ export const FURNITURE_COLLIDERS = [
   { floor: 0, x1: 18.3, x2: 20.7, z1: -25.7, z2: -23.5 }, // Crematorium furnace
   { floor: 0, x1: -26.2, x2: -23.8, z1: 1.9, z2: 4.1 }, // Boiler furnace
   { floor: 1, x1: -61.2, x2: -58.8, z1: -17.1, z2: -14.9 }, // Gardener's incinerator
+  { floor: 2, x1: 28.8, x2: 31.2, z1: -16.7, z2: -14.3 }, // Bell tower boiler
 ];
 
 /**
@@ -1149,6 +1150,7 @@ export const WORLD_TERMINALS = [
   { id: 'term_crematorium', kind: 'crematorium', roomId: 'secret_crypt', pos: [19.5, -FLOOR_HEIGHT, -24.6], label: 'Krematoriums-Ofen (Leiche verbrennen!)' },
   { id: 'term_boiler_furnace', kind: 'boiler_furnace', roomId: 'boiler', pos: [-25.0, -FLOOR_HEIGHT, 3.0], label: 'Heizungs-Hochofen' },
   { id: 'term_garden_furnace', kind: 'garden_furnace', roomId: 'gardener_shed', pos: [-60.0, 0, -16.0], label: 'Verbrennungsofen des Gärtners' },
+  { id: 'term_tower_furnace', kind: 'garden_furnace', roomId: 'bell_tower', pos: [30.0, FLOOR_HEIGHT, -15.5], label: 'Alter Kessel im Glockenturm' },
 ];
 
 /**
@@ -1256,3 +1258,139 @@ export const SCARE_PROPS = [
   { id: 'lock_btn_eg_e', kind: 'lockdown_btn', roomId: 'san_hall', pos: [16.3, 1.3, -4.0], label: 'Not-Schott-Knopf (Sanatorium)' },
   { id: 'lock_btn_ug', kind: 'lockdown_btn', roomId: 'flooded', pos: [7.7, -FLOOR_HEIGHT + 1.3, 4.0], label: 'Not-Schott-Knopf (Keller)' },
 ];
+
+// ========================== EINRICHTUNG (seit 1.7.0) ==========================
+// Most rooms were empty. Every room without hand-placed furniture now gets
+// furniture along its walls, matching its theme. The layout comes from a
+// seeded random generator, so server and every client build exactly the same
+// rooms and the same colliders without sending anything over the network.
+
+function seededRandom(seedText) {
+  let h = 1779033703 ^ seedText.length;
+  for (let i = 0; i < seedText.length; i++) {
+    h = Math.imul(h ^ seedText.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  return () => {
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  };
+}
+
+// w = along the wall, d = away from the wall, h = height
+const DECOR_KINDS = {
+  wardrobe: { w: 1.2, d: 0.6, h: 2.0 },
+  bed: { w: 1.4, d: 2.0, h: 0.6 },
+  armchair: { w: 0.8, d: 0.8, h: 0.9 },
+  side_table: { w: 0.6, d: 0.5, h: 0.7 },
+  plant: { w: 0.5, d: 0.5, h: 1.3 },
+  hospital_bed: { w: 1.0, d: 2.0, h: 0.8 },
+  med_cabinet: { w: 1.0, d: 0.5, h: 1.8 },
+  crate: { w: 0.9, d: 0.9, h: 0.9 },
+  barrel: { w: 0.7, d: 0.7, h: 1.0 },
+  shelf: { w: 1.6, d: 0.5, h: 2.0 },
+  steel_shelf: { w: 1.6, d: 0.6, h: 2.0 },
+  counter: { w: 1.8, d: 0.7, h: 0.95 },
+  trunk: { w: 1.0, d: 0.6, h: 0.6 },
+  rocking_horse: { w: 0.5, d: 1.0, h: 0.9 },
+  plant_bed: { w: 2.0, d: 0.8, h: 0.5 },
+  planter: { w: 0.6, d: 0.6, h: 1.4 },
+  potting_table: { w: 1.6, d: 0.7, h: 0.9 },
+  gravestone: { w: 0.8, d: 0.25, h: 1.1 },
+  bench: { w: 1.6, d: 0.5, h: 0.5 },
+};
+
+const DECOR_BY_THEME = {
+  hotel: ['wardrobe', 'bed', 'armchair', 'side_table', 'plant', 'armchair'],
+  sanatorium: ['hospital_bed', 'med_cabinet', 'hospital_bed', 'side_table'],
+  basement: ['crate', 'barrel', 'shelf', 'crate'],
+  utility: ['shelf', 'crate', 'barrel', 'steel_shelf'],
+  freezer: ['steel_shelf', 'crate', 'steel_shelf'],
+  kitchen: ['counter', 'shelf', 'counter'],
+  attic: ['trunk', 'crate', 'rocking_horse', 'wardrobe', 'crate'],
+  garden: ['plant_bed', 'planter', 'potting_table', 'planter', 'plant_bed'],
+};
+
+// Halls and corridors only get small things, so nobody gets stuck.
+const HALLWAYS = new Set(['corridor_og', 'eg_north_hall', 'og_east_gallery', 'secret_passage']);
+const NO_DECOR = new Set(['lobby', 'flooded']);
+
+function overlaps(a, b, margin = 0) {
+  return a.x1 < b.x2 + margin && a.x2 > b.x1 - margin && a.z1 < b.z2 + margin && a.z2 > b.z1 - margin;
+}
+
+function buildDecor() {
+  const handPlaced = [...FURNITURE_COLLIDERS];
+  const points = [
+    ...WORLD_TERMINALS, ...HIDING_SPOTS, ...SUPPLY_CRATES, ...LIGHT_SWITCHES, ...SCARE_PROPS,
+  ].filter((o) => Array.isArray(o.pos)).map((o) => o.pos)
+    .concat(HIDING_SPOTS.map((h) => h.exitPos).filter(Boolean));
+  const items = [];
+
+  for (const r of ROOMS) {
+    if (r.id.startsWith('stair_') || NO_DECOR.has(r.id)) continue;
+    const roomRect = { x1: r.x1, x2: r.x2, z1: r.z1, z2: r.z2 };
+    // Rooms with real hand-placed furniture keep their own look.
+    if (handPlaced.filter((f) => f.floor === r.floor && overlaps(f, roomRect, -0.5)).length >= 2) continue;
+    const rand = seededRandom(r.id);
+    const floorY = getFloorY(r.floor);
+    const kinds = HALLWAYS.has(r.id) ? ['plant', 'bench', 'side_table'] : r.id === 'cemetery' ? ['gravestone', 'bench'] : DECOR_BY_THEME[r.theme] || ['crate'];
+
+    const blocked = (rect) =>
+      handPlaced.some((f) => f.floor === r.floor && overlaps(f, rect, 0.2)) ||
+      items.some((f) => f.floor === r.floor && overlaps(f, rect, 0.35)) ||
+      FLOOR_CUTOUTS.some((c) => c.floor === r.floor && overlaps(c, rect, 1.2)) ||
+      STAIRS.some((st) => (st.fromFloor === r.floor || st.toFloor === r.floor) && overlaps(st, rect, 1.2)) ||
+      points.some(([px, py, pz]) => Math.abs(py - floorY) < 3 && px > rect.x1 - 1.3 && px < rect.x2 + 1.3 && pz > rect.z1 - 1.3 && pz < rect.z2 + 1.3) ||
+      DOORWAYS.some((d) => {
+        if (d.a !== r.id && d.b !== r.id) return false;
+        const half = d.width / 2 + 1.0;
+        const door = d.axis === 'x'
+          ? { x1: d.pos - 1.6, x2: d.pos + 1.6, z1: d.center - half, z2: d.center + half }
+          : { x1: d.center - half, x2: d.center + half, z1: d.pos - 1.6, z2: d.pos + 1.6 };
+        return overlaps(door, rect);
+      });
+
+    for (const side of ['n', 's', 'w', 'e']) {
+      const alongX = side === 'n' || side === 's';
+      const lo = (alongX ? r.x1 : r.z1) + 0.9;
+      const hi = (alongX ? r.x2 : r.z2) - 0.9;
+      let t = lo + rand() * 1.5;
+      while (t < hi) {
+        const kind = kinds[Math.floor(rand() * kinds.length)];
+        const k = DECOR_KINDS[kind];
+        if (t + k.w > hi) break;
+        const inset = 0.2;
+        let rect;
+        if (side === 'n') rect = { x1: t, x2: t + k.w, z1: r.z1 + inset, z2: r.z1 + inset + k.d };
+        else if (side === 's') rect = { x1: t, x2: t + k.w, z1: r.z2 - inset - k.d, z2: r.z2 - inset };
+        else if (side === 'w') rect = { x1: r.x1 + inset, x2: r.x1 + inset + k.d, z1: t, z2: t + k.w };
+        else rect = { x1: r.x2 - inset - k.d, x2: r.x2 - inset, z1: t, z2: t + k.w };
+        if (!blocked(rect)) {
+          const rotY = side === 'n' ? 0 : side === 's' ? Math.PI : side === 'w' ? Math.PI / 2 : -Math.PI / 2;
+          items.push({ floor: r.floor, roomId: r.id, theme: r.theme, kind, ...rect, y: floorY, h: k.h, rotY });
+        }
+        t += k.w + 0.8 + rand() * 2.2;
+      }
+    }
+
+    // The cemetery gets two rows of graves in the middle.
+    if (r.id === 'cemetery') {
+      for (let row = 0; row < 2; row++) {
+        for (let i = 0; i < 4; i++) {
+          const cx = r.x1 + 4 + i * 2.6 + (rand() - 0.5) * 0.4;
+          const cz = r.z1 + 5 + row * 6;
+          const rect = { x1: cx - 0.4, x2: cx + 0.4, z1: cz - 0.12, z2: cz + 0.13 };
+          if (!blocked(rect)) items.push({ floor: r.floor, roomId: r.id, theme: r.theme, kind: 'gravestone', ...rect, y: floorY, h: 1.1, rotY: 0 });
+        }
+      }
+    }
+  }
+  return items;
+}
+
+export const DECOR = buildDecor();
+// Decor is solid for living players (ghosts phase through, like other furniture).
+for (const d of DECOR) FURNITURE_COLLIDERS.push({ floor: d.floor, x1: d.x1, x2: d.x2, z1: d.z1, z2: d.z2, decor: true });

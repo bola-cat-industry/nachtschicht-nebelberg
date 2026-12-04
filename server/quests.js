@@ -183,7 +183,7 @@ export class QuestDirector {
       isCorpse: true,
       roomId: corpseSpot.roomId,
       pos: { x: corpseSpot.x, y: -4.5 + 0.5, z: corpseSpot.z },
-      label: 'Verfluchte Leiche des Gründers (schwer, zum Ofen im Gärtnerhaus tragen!)',
+      label: 'Verfluchte Leiche des Gründers (schwer, zum brennenden Ofen tragen!)',
       carriers: [],
     });
     // Pink Nightmare trigger record in Ballroom
@@ -201,7 +201,7 @@ export class QuestDirector {
       type: 'campaign',
       title: 'HAUPTMISSION: Der verborgene Fluch',
       description:
-        'Irgendwo hinter einem verborgenen Gang im Untergeschoss [UG] liegt die Leiche des Gründers. Findet sie, schleppt sie (am besten zu zweit) bis ins Gärtnerhaus ganz im Westen des Erdgeschosses und verbrennt sie dort mit Weih-Benzin. Vorsicht: Die Leiche stöhnt beim Tragen und lockt Monster an.',
+        'Irgendwo hinter einem verborgenen Gang im Untergeschoss [UG] liegt die Leiche des Gründers. Findet sie, schleppt sie (am besten zu zweit) zu dem einzigen Ofen im Haus, der noch brennt, und verbrennt sie mit Weih-Benzin. Welcher Ofen das ist, verrät ein Zettel am alten Krematorium. Vorsicht: Die Leiche stöhnt beim Tragen und lockt Monster an.',
       progress: 0,
       target: 3,
       reward: 150,

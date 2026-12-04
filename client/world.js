@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { litMaterial } from './materials.js';
+import { disposeObject, litMaterial } from './materials.js';
 import {
   ROOMS,
   WALLS,
@@ -12,6 +12,7 @@ import {
   LIGHT_SWITCHES,
   SCARE_PROPS,
   getFloorFromY,
+  getRoomAt,
   getFloorY,
 } from '../shared/mapData.js';
 import { FLOOR_HEIGHT, WALL_HEIGHT, ITEMS } from '../shared/constants.js';
@@ -22,6 +23,7 @@ import {
   makeFloorMapTexture,
 } from './textures.js';
 import { createEntityContainer, updateEntityVisual } from './avatars.js';
+import { buildDecorMeshes } from './decor.js';
 
 export class WorldScene {
   constructor(scene) {
@@ -48,6 +50,8 @@ export class WorldScene {
     }
     this.oilMeshes = new Map();
     this.projectileMeshes = new Map();
+    this.furnaceFires = new Map();
+    this.trapMeshes = new Map();
     this.civilianMeshes = new Map();
     this.entityMeshes = new Map();
     this.tracers = [];
@@ -60,6 +64,20 @@ export class WorldScene {
     this.scene.add(this.polaroidWallGroup);
     this.buildArchitecture();
     this.buildDecorAndTerminals();
+    this.decorMeshes = buildDecorMeshes(this.scene);
+  }
+
+  // One group per floor for walls, floors, ceilings and doors, so floors the
+  // player cannot see are not drawn at all.
+  floorLayer(floor) {
+    if (!this.floorLayers) this.floorLayers = new Map();
+    let g = this.floorLayers.get(floor);
+    if (!g) {
+      g = new THREE.Group();
+      this.scene.add(g);
+      this.floorLayers.set(floor, g);
+    }
+    return g;
   }
 
   buildArchitecture() {
@@ -85,7 +103,7 @@ export class WorldScene {
         const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMat);
         floorMesh.rotation.x = -Math.PI / 2;
         floorMesh.position.set(cx, yFloor, cz);
-        this.scene.add(floorMesh);
+        this.floorLayer(r.floor).add(floorMesh);
       } else {
         // Subdivide stair hall floor safely around the stair cutout hole
         const c = cutouts[0];
@@ -100,7 +118,7 @@ export class WorldScene {
           const sub = new THREE.Mesh(new THREE.PlaneGeometry(rx2 - rx1, rz2 - rz1), floorMat);
           sub.rotation.x = -Math.PI / 2;
           sub.position.set((rx1 + rx2) * 0.5, yFloor, (rz1 + rz2) * 0.5);
-          this.scene.add(sub);
+          this.floorLayer(r.floor).add(sub);
         }
       }
 
@@ -113,7 +131,7 @@ export class WorldScene {
         const ceilMesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), ceilMat);
         ceilMesh.rotation.x = Math.PI / 2;
         ceilMesh.position.set(cx, yCeil, cz);
-        this.scene.add(ceilMesh);
+        this.floorLayer(r.floor).add(ceilMesh);
       } else {
         const c = upperCutouts[0];
         const rects = [
@@ -127,7 +145,7 @@ export class WorldScene {
           const sub = new THREE.Mesh(new THREE.PlaneGeometry(rx2 - rx1, rz2 - rz1), ceilMat);
           sub.rotation.x = Math.PI / 2;
           sub.position.set((rx1 + rx2) * 0.5, yCeil, (rz1 + rz2) * 0.5);
-          this.scene.add(sub);
+          this.floorLayer(r.floor).add(sub);
         }
       }
 
@@ -148,7 +166,7 @@ export class WorldScene {
         new THREE.MeshBasicMaterial({ color: r.lightColor })
       );
       bulb.position.set(cx, yCeil - 0.08, cz);
-      this.scene.add(bulb);
+      this.floorLayer(r.floor).add(bulb);
     }
 
     // 2. Walls
@@ -170,7 +188,7 @@ export class WorldScene {
       const yPos = getFloorY(w.floor) + (w.isHeader ? WALL_HEIGHT - h * 0.5 : h * 0.5);
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(lenX, h, lenZ), getWallMat(w.theme));
       mesh.position.set((w.x1 + w.x2) * 0.5, yPos, (w.z1 + w.z2) * 0.5);
-      this.scene.add(mesh);
+      this.floorLayer(w.floor).add(mesh);
     }
 
     // 3. Stairs
@@ -265,8 +283,24 @@ export class WorldScene {
         label: doorLabel,
       };
       pivot.add(panel);
-      this.scene.add(pivot);
-      this.doorMeshes.set(d.id, { pivot, panel, axis: d.axis, targetAngle: 0 });
+      this.floorLayer(ra.floor).add(pivot);
+      // Barricade planks, shown while the server says the door is barricaded.
+      const planks = new THREE.Group();
+      const plankMat = litMaterial({ color: 0x6b4a2a });
+      for (const [h, tilt] of [[0.7, 0.25], [1.4, -0.2], [2.0, 0.15]]) {
+        const plank = new THREE.Mesh(
+          d.axis === 'x' ? new THREE.BoxGeometry(0.08, 0.22, d.width + 0.5) : new THREE.BoxGeometry(d.width + 0.5, 0.22, 0.08),
+          plankMat
+        );
+        plank.position.set(d.axis === 'x' ? d.pos : d.center, floorY + h, d.axis === 'x' ? d.center : d.pos);
+        if (d.axis === 'x') plank.rotation.x = tilt;
+        else plank.rotation.z = tilt;
+        plank.userData = { interactKind: 'door', interactId: d.id, label: 'E: Barrikade einschlagen' };
+        planks.add(plank);
+      }
+      planks.visible = false;
+      this.floorLayer(ra.floor).add(planks);
+      this.doorMeshes.set(d.id, { pivot, panel, axis: d.axis, targetAngle: 0, planks, baseLabel: doorLabel });
       this.interactables.push(panel);
 
       // Sign plaque above normal doors (keep secret areas hidden!)
@@ -280,7 +314,7 @@ export class WorldScene {
         } else {
           sign.position.set(d.center, floorY + 2.78, d.pos);
         }
-        this.scene.add(sign);
+        this.floorLayer(ra.floor).add(sign);
       }
     }
   }
@@ -475,6 +509,7 @@ export class WorldScene {
           new THREE.MeshBasicMaterial({ color: t.kind === 'crematorium' ? 0x1a1010 : t.kind === 'garden_furnace' ? 0xff7a1a : 0xff5511 })
         );
         fire.position.set(0, 0.9, 1.06);
+        if (t.kind === 'garden_furnace') this.furnaceFires.set(t.id, fire);
         const grate = new THREE.Mesh(
           new THREE.BoxGeometry(1.6, 0.1, 1.0),
           litMaterial({ color: 0x222222, metalness: 0.8 })
@@ -630,6 +665,15 @@ export class WorldScene {
         if (!entry) continue;
         const target = dState.open ? Math.PI * 0.48 : 0;
         entry.pivot.rotation.y += (target - entry.pivot.rotation.y) * Math.min(1, dt * 10);
+        const barricaded = dState.barricade > 0;
+        if (entry.planks.visible !== barricaded) {
+          entry.planks.visible = barricaded;
+          if (barricaded) this.interactables.push(...entry.planks.children);
+          else this.interactables = this.interactables.filter((o) => !entry.planks.children.includes(o));
+        }
+        const label = barricaded ? `E: Barrikade einschlagen (noch ${dState.barricade})` : entry.baseLabel;
+        entry.panel.userData.label = label;
+        for (const pl of entry.planks.children) pl.userData.label = label;
       }
     }
 
@@ -678,6 +722,13 @@ export class WorldScene {
     }
 
     this.assignLightPool(playerPos, curFloor, isCctvMode, state);
+    // Draw only what can be seen: the current floor, plus the floors above and
+    // below while standing in a stairwell (you look through the stair opening).
+    const here = getRoomAt(playerPos.x, playerPos.y, playerPos.z);
+    const inStairs = !here || here.id.startsWith('stair_');
+    const showFloor = (floor) => isCctvMode || floor === curFloor || (inStairs && Math.abs(floor - curFloor) === 1);
+    for (const [floor, mesh] of this.decorMeshes) mesh.visible = showFloor(floor);
+    for (const [floor, group] of this.floorLayers) group.visible = showFloor(floor);
 
     // 3. Sync Quest Props
     const seenProps = new Set();
@@ -871,6 +922,37 @@ export class WorldScene {
       }
     }
 
+    // 8a. Which furnace still burns: the cold one goes dark.
+    for (const [id, fire] of this.furnaceFires) fire.material.color.setHex(id === state.activeFurnace ? 0xff7a1a : 0x1a1210);
+
+    // 8a2. Traps. Armed bear traps can be disarmed with E.
+    const seenTraps = new Set();
+    for (const tr of state.traps || []) {
+      seenTraps.add(tr.id);
+      let mesh = this.trapMeshes.get(tr.id);
+      if (!mesh) {
+        mesh = tr.kind === 'bear' ? makeBearTrap() : makeTrapdoor();
+        mesh.position.set(tr.x, tr.y + 0.02, tr.z);
+        // Every part reports which trap it belongs to when you press E on it.
+        mesh.traverse((o) => {
+          if (o.userData.interactKind) o.userData.interactId = tr.id;
+        });
+        this.dynamicGroup.add(mesh);
+        this.trapMeshes.set(tr.id, mesh);
+      }
+      const ud = mesh.userData;
+      if (ud.armed !== tr.armed) {
+        ud.armed = tr.armed;
+        ud.setArmed(tr.armed);
+      }
+    }
+    for (const [id, mesh] of this.trapMeshes.entries()) {
+      if (!seenTraps.has(id)) {
+        this.dynamicGroup.remove(mesh);
+        this.trapMeshes.delete(id);
+      }
+    }
+
     // 8b. Thrown weapons. Moved forward every frame with their velocity, so they
     // fly smoothly between the 20 server updates per second.
     const seenProj = new Set();
@@ -914,6 +996,7 @@ export class WorldScene {
     for (const [id, mesh] of this.entityMeshes.entries()) {
       if (!seenEnts.has(id)) {
         this.dynamicGroup.remove(mesh);
+        disposeObject(mesh);
         this.entityMeshes.delete(id);
       }
     }
@@ -1179,6 +1262,7 @@ export class WorldScene {
       ...this.interactables,
       ...this.crateMeshes.values(),
       ...this.wallSpellMeshes.values(),
+      ...[...this.trapMeshes.values()].filter((m) => m.userData.interactKind && m.userData.armed),
       ...this.propMeshes.values(),
       ...this.dropMeshes.values(),
       ...civTargets,
@@ -1189,12 +1273,78 @@ export class WorldScene {
 const ROOM_MAP_LOOKUP = Object.fromEntries(ROOMS.map((r) => [r.id, r]));
 const ROOM_LIGHT_POOL = 6;
 
+// Bear trap: two jaw rings on a plate. Armed = open and flat, sprung = jaws up.
+function makeBearTrap() {
+  const grp = new THREE.Group();
+  const steel = litMaterial({ color: 0x5c5e62 });
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 10), litMaterial({ color: 0x3a2a1a }));
+  grp.add(plate);
+  const jaws = [];
+  for (const side of [-1, 1]) {
+    const pivot = new THREE.Group();
+    pivot.position.z = 0;
+    const jaw = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.025, 4, 12, Math.PI), steel);
+    jaw.rotation.x = -Math.PI / 2;
+    jaw.rotation.z = side > 0 ? 0 : Math.PI;
+    pivot.add(jaw);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 4) * Math.PI;
+      const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.08, 4), steel);
+      tooth.position.set(Math.cos(a) * 0.3, 0.04, side * Math.sin(a) * 0.3);
+      pivot.add(tooth);
+    }
+    grp.add(pivot);
+    jaws.push({ pivot, side });
+  }
+  grp.userData = {
+    interactKind: 'trap',
+    label: 'E: Bärenfalle entschärfen (+10 Trinkgeld)',
+    setArmed(armed) {
+      for (const j of jaws) j.pivot.rotation.x = armed ? 0 : j.side * -1.35;
+    },
+  };
+  grp.traverse((o) => {
+    if (o !== grp) o.userData = { interactKind: 'trap', label: grp.userData.label };
+  });
+  return grp;
+}
+
+// Trapdoor: a slightly different wooden square. Once used it hangs open.
+function makeTrapdoor() {
+  const grp = new THREE.Group();
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 1.2), litMaterial({ color: 0x4a3220 }));
+  lid.position.y = 0.01;
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  hole.rotation.x = -Math.PI / 2;
+  hole.position.y = 0.015;
+  hole.visible = false;
+  const hinge = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.05, 0.06), litMaterial({ color: 0x2b2b2b }));
+  hinge.position.set(0, 0.03, -0.6);
+  grp.add(lid, hole, hinge);
+  grp.userData = {
+    setArmed(armed) {
+      lid.visible = armed;
+      hole.visible = !armed;
+    },
+  };
+  return grp;
+}
+
+// Geometry and material are shared per kind: monsters throw a lot, and a new
+// geometry per throw used to pile up in GPU memory.
+const PROJECTILE_PARTS = new Map();
 function makeProjectileMesh(kind) {
-  if (kind === 'suitcase') return new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.36, 0.16), litMaterial({ color: 0x6b3f1d }));
-  if (kind === 'scissors') return new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.34), new THREE.MeshBasicMaterial({ color: 0xdde2e8 }));
-  if (kind === 'cleaver') return new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.32, 0.5), new THREE.MeshBasicMaterial({ color: 0xc9ced4 }));
-  if (kind === 'bottle') return new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.42, 8), new THREE.MeshBasicMaterial({ color: 0x2d8a3e }));
-  return new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff6a00 }));
+  if (!PROJECTILE_PARTS.has(kind)) {
+    const parts =
+      kind === 'suitcase' ? [new THREE.BoxGeometry(0.5, 0.36, 0.16), litMaterial({ color: 0x6b3f1d })]
+      : kind === 'scissors' ? [new THREE.BoxGeometry(0.05, 0.05, 0.34), new THREE.MeshBasicMaterial({ color: 0xdde2e8 })]
+      : kind === 'cleaver' ? [new THREE.BoxGeometry(0.05, 0.32, 0.5), new THREE.MeshBasicMaterial({ color: 0xc9ced4 })]
+      : kind === 'bottle' ? [new THREE.CylinderGeometry(0.06, 0.08, 0.42, 8), new THREE.MeshBasicMaterial({ color: 0x2d8a3e })]
+      : [new THREE.SphereGeometry(0.22, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff6a00 })];
+    PROJECTILE_PARTS.set(kind, parts);
+  }
+  const [geo, mat] = PROJECTILE_PARTS.get(kind);
+  return new THREE.Mesh(geo, mat);
 }
 const FLARE_COLOR = new THREE.Color(0xff3322);
 const FLARE_TMP = new THREE.Vector3();

@@ -270,6 +270,7 @@ export class PlayerController {
       if ((localState.slowSec || 0) > 0) spd *= 0.52;
       if (localState.speedBoost) spd *= 1.65;
       if (localState.isRat && localState.alive) spd *= 1.2;
+      if ((localState.trappedSec || 0) > 0) spd = 0;
 
       const sin = Math.sin(this.yaw);
       const cos = Math.cos(this.yaw);

@@ -1078,3 +1078,6 @@ input, select {
 .fate-row { padding: 3px 0; border-top: 1px solid rgba(176, 106, 224, 0.25); }
 .fate-row:first-of-type { border-top: none; }
 .fate-blame { color: #ffb3d9; font-size: 10px; }
+
+.trap-overlay { box-shadow: inset 0 0 110px rgba(200, 40, 20, 0.65); }
+.trap-tag { background: rgba(110, 20, 10, 0.88); border-color: #ff8a6a; color: #ffe2da; }

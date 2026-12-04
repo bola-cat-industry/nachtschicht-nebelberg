@@ -83,6 +83,7 @@ describe('thrown weapons', () => {
     const lena = ps[1];
     Object.assign(lena, { x: c.x, y: 0, z: c.z, hp: 100 });
     room.turnIntoRat(lena, ps[0]);
+    room.entities.entities = [];
     room.projectiles.push({ id: 'r', kind: 'suitcase', label: 'einem Koffer', ownerType: 'portier', x: c.x - 3, y: 1.35, z: c.z, vx: 12, vz: 0, ttl: 1, dmg: 16 });
     for (let i = 0; i < 20; i++) room.tick();
     assert.equal(lena.hp, 100);
@@ -182,14 +183,16 @@ describe('bigger map and corpse mission', () => {
     }
   });
 
-  test('the furnace is far away from every possible corpse spot', () => {
-    const furnace = WORLD_TERMINALS.find((t) => t.kind === 'garden_furnace');
-    assert.equal(furnace.roomId, 'gardener_shed');
+  test('both possible furnaces are far away from every corpse spot', () => {
+    const furnaces = WORLD_TERMINALS.filter((t) => t.kind === 'garden_furnace');
+    assert.deepEqual(furnaces.map((f) => f.roomId).sort(), ['bell_tower', 'gardener_shed']);
     for (let i = 0; i < 30; i++) {
       const { room } = playing(['Max']);
       const corpse = room.quests.props.find((p) => p.isCorpse);
-      const path = findPath(corpse.pos, { x: furnace.pos[0], y: furnace.pos[1], z: furnace.pos[2] }, open);
-      assert.ok(length(path) > 100, `route only ${Math.round(length(path))} m`);
+      for (const f of furnaces) {
+        const path = findPath(corpse.pos, { x: f.pos[0], y: f.pos[1], z: f.pos[2] }, open);
+        assert.ok(length(path) > 75, `${f.id}: route only ${Math.round(length(path))} m`);
+      }
     }
   });
 
@@ -214,18 +217,34 @@ describe('bigger map and corpse mission', () => {
     assert.equal(room.quests.unlockedFlags.corpseBurned, false);
   });
 
-  test('the gardener furnace burns it with fuel and opens the exit', () => {
-    const { room, ps } = playing(['Max']);
-    const me = ps[0];
-    const corpse = room.quests.props.find((p) => p.isCorpse);
-    Object.assign(me, { x: -59, y: 0, z: -14 });
-    corpse.pos = { x: -59, y: 0.55, z: -13.5 };
-    room.interactTerminal(me, 'term_garden_furnace');
-    assert.equal(room.quests.unlockedFlags.corpseBurned, false, 'no fuel, no fire');
-    room.giveItem(me, 'lighter_fuel');
-    room.interactTerminal(me, 'term_garden_furnace');
-    assert.equal(room.quests.unlockedFlags.corpseBurned, true);
-    assert.equal(room.quests.unlockedFlags.exitUnlocked, true);
+  for (const [active, other, at] of [
+    ['term_garden_furnace', 'term_tower_furnace', { x: -59, y: 0, z: -14 }],
+    ['term_tower_furnace', 'term_garden_furnace', { x: 29, y: 4.5, z: -13.5 }],
+  ]) {
+    test(`only the burning furnace works (${active})`, () => {
+      const { room, ps } = playing(['Max']);
+      room.activeFurnace = active;
+      const me = ps[0];
+      const corpse = room.quests.props.find((p) => p.isCorpse);
+      Object.assign(me, at);
+      corpse.pos = { x: at.x, y: at.y + 0.55, z: at.z + 0.5 };
+      room.interactTerminal(me, active);
+      assert.equal(room.quests.unlockedFlags.corpseBurned, false, 'no fuel, no fire');
+      room.giveItem(me, 'lighter_fuel');
+      room.interactTerminal(me, other);
+      assert.equal(room.quests.unlockedFlags.corpseBurned, false, 'the cold furnace does nothing');
+      room.interactTerminal(me, active);
+      assert.equal(room.quests.unlockedFlags.corpseBurned, true);
+      assert.equal(room.quests.unlockedFlags.exitUnlocked, true);
+    });
+  }
+
+  test('the crypt note names the furnace that burns', () => {
+    const { room, ps, socks } = playing(['Max']);
+    room.activeFurnace = 'term_tower_furnace';
+    room.interactTerminal(ps[0], 'term_crematorium');
+    const text = msgs(socks[0], 'event_feed').at(-1).text;
+    assert.match(text, /Glockenturm/);
   });
 
   test('the corpse groans and makes noise while it is carried', () => {

@@ -2,6 +2,22 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.7.0] - 2026-12-03
+
+### Neu
+- **Eingerichtete Räume:** 20 vorher leere Räume haben jetzt Möbel passend zum Raum (Betten, Schränke, Regale, Kisten, Pflanzbeete, Grabsteine und mehr). Man läuft gegen sie, Geister schweben hindurch.
+- **Jede Runde anders:** Ausgelost werden der brennende Ofen (Gärtnerhaus oder Glockenturm), die Orte von Krypta-Schlüsseln und Benzin, drei verbarrikadierte Türen und die Startplätze der Monster. Ein Zettel am alten Krematorium verrät, welcher Ofen brennt.
+- **Barrikaden:** mit viermal E aufbrechen, mit der Axt zweimal. Das hört man im ganzen Flur.
+- **Bärenfallen:** halten 3 Sekunden fest, kosten 15 HP und machen Lärm. Gesehene Fallen lassen sich mit E entschärfen (+10 Trinkgeld). Monster, die hineintappen, sind kurz betäubt.
+- **Falltüren:** schicken einen eine Etage tiefer und schließen sich nach 25 Sekunden wieder. Alle erfahren, wer wo gelandet ist.
+
+### Leistung
+- Etagen, die man nicht sehen kann, werden nicht mehr gezeichnet. Trotz der neuen Möbel läuft das Spiel dadurch etwas flüssiger als 1.6.0.
+- Geworfene Gegenstände teilen sich ihre 3D-Formen, und entfernte Figuren werden freigegeben. Vorher wuchs der Grafikspeicher bei langen Abenden immer weiter.
+
+### Intern
+- `npm run lint` prüft vor jedem Build auf nicht vorhandene Namen. Ein fehlender Import baute bisher fehlerfrei, ließ das Spiel aber im Browser abstürzen.
+
 ## [1.6.1] - 2026-12-03
 
 ### Behoben
