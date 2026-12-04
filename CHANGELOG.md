@@ -2,6 +2,13 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [Unreleased]
+
+### Behoben
+- **Sprachchat zuverlässiger:** Signale zu einer Person werden jetzt der Reihe nach verarbeitet, und Verbindungsdaten, die zu früh ankommen, werden zwischengespeichert statt verworfen. Vorher blieben bei vielen Leuten gleichzeitig einzelne Verbindungen stumm.
+- **Sprachchat erholt sich:** Bricht eine Verbindung ab oder kommt sie nach 10 Sekunden nicht zustande, wird sie neu ausgehandelt (bis zu viermal).
+- Verlässt jemand den Raum, werden seine Audio-Bausteine im Browser wieder freigegeben.
+
 ## [1.6.0] - 2026-12-03
 
 ### Neu
