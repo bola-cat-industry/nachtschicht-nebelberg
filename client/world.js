@@ -993,6 +993,17 @@ export class WorldScene {
         ud.armed = tr.armed;
         ud.setArmed(tr.armed);
       }
+      // Night porter: armed traps glow red (seen through the dark, not through walls).
+      if (!ud.glow) {
+        ud.glow = new THREE.Mesh(
+          new THREE.RingGeometry(0.45, 0.62, 20),
+          new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.85, fog: false })
+        );
+        ud.glow.rotation.x = -Math.PI / 2;
+        ud.glow.position.y = 0.04;
+        mesh.add(ud.glow);
+      }
+      ud.glow.visible = Boolean(this.trapGlow && tr.armed);
     }
     for (const [id, mesh] of this.trapMeshes.entries()) {
       if (!seenTraps.has(id)) {

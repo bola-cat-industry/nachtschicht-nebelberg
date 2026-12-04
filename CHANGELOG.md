@@ -2,6 +2,19 @@
 
 Alle wichtigen Änderungen. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.9.0] - 2026-12-04
+
+### Neu
+- **Neue Lobby:** drei Spalten mit Charakterwahl, Schicht-Team und Einstellungen. Wer einen Charakter hat, drückt auf **Bereit**. Der Host kann erst starten, wenn alle bereit sind, und sieht, auf wen noch gewartet wird.
+- **Acht Charaktere:** Sicherheit, Sanitäter, Haustechnik, Nachtportier, Reinigung, Archiv, Küchenhilfe und Rezeption. Jeder hat eine passive Eigenschaft, eine Fähigkeit auf **X** mit Abklingzeit und teils eigene Startausrüstung. Pro Team ist jeder Charakter nur einmal da, solange noch welche frei sind.
+- **Einsatzbesprechung** zu Beginn: Ziel, eigener Charakter, Team und die wichtigsten Tasten.
+- **Neues HUD:** Team-Leiste mit HP und Aufenthaltsort der anderen, Fähigkeits-Anzeige neben dem Inventar und ein **Lageplan auf K**, auf dem erkundete Räume beschriftet sind.
+- **Verbesserungen:** Zu Beginn jedes neuen Kapitels wählt jede Person eine von zwei Verbesserungen (zum Beispiel schnellere Fähigkeit, mehr Ausdauer, leiser oder zäher).
+- **Schwierigkeit und Zusatzregeln:** Leicht, Normal oder Albtraum (Monster mit mehr oder weniger Leben und Schaden), dazu Blutmond erzwingen, keine sichere Lobby und nur ein Leben.
+
+### Intern
+- Lobby und HUD liegen in eigenen Modulen (`client/lobbyui.js`, `client/hudui.js`), die Charakter-Logik in `server/skills.js`. 28 neue Tests für Charakterwahl, Bereit-Status, Fähigkeiten, Verbesserungen und Einstellungen.
+
 ## [1.8.0] - 2026-12-04
 
 ### Neu
