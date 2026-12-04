@@ -254,7 +254,7 @@ export class QuestDirector {
   }
 
   createMainQuest() {
-    const pool = [
+    const templates = [
       'fuse_harmony',
       'guest_ledger',
       'kitchen_banquet',
@@ -264,7 +264,15 @@ export class QuestDirector {
       'boiler_pressure',
       'morgue_id',
       'attic_projector',
-    ].filter((t) => !this.usedMainTemplates.has(t));
+    ];
+    let pool = templates.filter((t) => !this.usedMainTemplates.has(t));
+    if (pool.length === 0) {
+      // Long presets need more main quests than there are templates. An act
+      // without main quests could never end, so reuse ones not running now.
+      const running = new Set(this.activeQuests.map((q) => q.template));
+      this.usedMainTemplates = new Set([...this.usedMainTemplates].filter((t) => running.has(t)));
+      pool = templates.filter((t) => !running.has(t));
+    }
 
     if (pool.length === 0) return null;
     const tpl = pick(pool);
