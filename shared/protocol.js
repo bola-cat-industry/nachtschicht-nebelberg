@@ -22,6 +22,8 @@ export const MSG = {
   VOICE_CLIP: 'voice_clip',
   DILEMMA_CHOICE: 'dilemma_choice',
   PLAY_AGAIN: 'play_again',
+  USE_SKILL: 'use_skill',
+  CHOOSE_PERK: 'choose_perk',
   KICK_PLAYER: 'kick_player',
   LOCK_ROOM: 'lock_room',
 
@@ -55,5 +57,6 @@ export const MSG = {
   PUZZLE_PROMPT: 'puzzle_prompt',
   MATCH_OVER: 'match_over',
   KICKED: 'kicked',
+  PERK_OFFER: 'perk_offer',
   ERROR: 'error',
 };

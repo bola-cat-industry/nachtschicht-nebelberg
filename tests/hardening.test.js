@@ -73,6 +73,8 @@ describe('cooldowns', () => {
 describe('critical fixes 1.6.1', () => {
   test('a huge yaw from a client is wrapped and cannot hang the server', () => {
     const room = roomWithPlayer();
+    // Fixed character without starting gear, so tests do not depend on chance.
+    for (const pl of room.players.values()) pl.charId ??= 'nachtportier';
     room.startMatch();
     room.stopLoop();
     const p = room.players.get('p0');
@@ -111,6 +113,8 @@ describe('critical fixes 1.6.1', () => {
   // Since 1.8.0 the monster baby does nothing at all, so it cannot be farmed.
   test('using the monster baby never pays out', () => {
     const room = roomWithPlayer();
+    // Fixed character without starting gear, so tests do not depend on chance.
+    for (const pl of room.players.values()) pl.charId ??= 'nachtportier';
     room.startMatch();
     room.stopLoop();
     const p = room.players.get('p0');

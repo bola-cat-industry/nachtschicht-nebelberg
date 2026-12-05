@@ -15,6 +15,8 @@ import { NetworkClient } from './network.js';
 import { SoundEngine } from './audio.js';
 import { VoiceManager } from './voice.js';
 import { WorldScene } from './world.js';
+import { initLobby, renderLobby } from './lobbyui.js';
+import { drawMap, perkOfferBody, renderSkillBox, renderTeamBar, resetHudForMatch, showBriefing, toggleMap, trackExplored } from './hudui.js';
 import { disposeObject } from './materials.js';
 import { createPlayerAvatar, updatePlayerAvatar } from './avatars.js';
 import { PlayerController } from './player.js';
@@ -235,6 +237,7 @@ const sendProfileUpdate = () => {
     presetId: selPreset.value,
   });
 };
+initLobby(net);
 selColor.addEventListener('change', sendProfileUpdate);
 selHat.addEventListener('change', sendProfileUpdate);
 selPreset.addEventListener('change', sendProfileUpdate);
@@ -308,7 +311,6 @@ net.on(MSG.ROOM_STATE, (msg) => {
   document.getElementById('player-count').textContent = msg.players.length;
   document.getElementById('btn-start-match').classList.toggle('hidden', !isHost);
   document.getElementById('host-settings').classList.toggle('hidden', !isHost);
-  document.getElementById('waiting-host-msg').classList.toggle('hidden', isHost);
   selPreset.value = msg.presetId || 'standard';
 
   roomLocked = Boolean(msg.locked);
@@ -317,31 +319,7 @@ net.on(MSG.ROOM_STATE, (msg) => {
   lockBtn.classList.toggle('hidden', !isHost);
   lockBtn.textContent = roomLocked ? 'Raum wieder öffnen' : 'Raum abschließen';
 
-  const ul = document.getElementById('lobby-players');
-  ul.innerHTML = '';
-  for (const pl of msg.players) {
-    const li = document.createElement('li');
-    const col = PLAYER_COLORS.find((c) => c.id === pl.color);
-    if (col) li.style.borderLeftColor = col.hex;
-    const hatName = PLAYER_HATS.find((h) => h.id === pl.hat)?.name || '';
-    li.append(
-      h('span', {}, `${pl.name} ${pl.isHost ? '★' : ''}`),
-      h('span', { className: 'muted' }, `${pl.role} · ${hatName}`)
-    );
-    if (isHost && pl.id !== myId && msg.phase === 'lobby') {
-      const kick = document.createElement('button');
-      kick.className = 'btn-kick';
-      kick.textContent = 'Entfernen';
-      kick.addEventListener('click', () => {
-        if (confirm(`${pl.name} aus dem Raum entfernen? Die Person kommt mit diesem Raum-Code nicht wieder rein.`)) {
-          net.send(MSG.KICK_PLAYER, { targetId: pl.id });
-        }
-      });
-      li.appendChild(kick);
-    }
-    ul.appendChild(li);
-  }
-
+  renderLobby(msg, myId, isHost);
   voice.syncPeers(myId, msg.players);
 
   if (msg.phase === 'playing') {
@@ -354,6 +332,8 @@ net.on(MSG.ROOM_STATE, (msg) => {
       world.polaroidCount = 0;
       polaroids = [];
       controller.reset(0, 0, 7.2, Math.PI);
+      resetHudForMatch();
+      showBriefing(msg.players.find((p) => p.id === myId), msg.players);
     }
   } else if (msg.phase === 'lobby') {
     endScreen.classList.add('hidden');
@@ -625,6 +605,18 @@ net.on(MSG.SPELL_CAST, (msg) => {
   el.classList.remove('hidden');
   if (spellBannerTimer) clearTimeout(spellBannerTimer);
   spellBannerTimer = setTimeout(() => el.classList.add('hidden'), msg.source === 'wall' ? 7000 : 4500);
+});
+
+net.on(MSG.PERK_OFFER, (msg) => {
+  if (!Array.isArray(msg.options)) return;
+  openModal('Aufstieg', (body) => {
+    body.append(
+      ...perkOfferBody(msg.options, (perkId) => {
+        net.send(MSG.CHOOSE_PERK, { perkId });
+        closeModal();
+      })
+    );
+  });
 });
 
 net.on(MSG.RAT_SECRET, (msg) => {
@@ -1379,6 +1371,10 @@ window.addEventListener('keydown', (e) => {
     } else {
       controller.flashlightOn = !controller.flashlightOn;
     }
+  } else if (e.code === 'KeyX') {
+    net.send(MSG.USE_SKILL);
+  } else if (e.code === 'KeyK') {
+    toggleMap();
   } else if (e.code === 'KeyM') {
     voice.setMuted(!voice.micMuted);
     pushFeed(`Mikrofon: ${voice.micMuted ? 'STUMM (M)' : 'AKTIV (M)'}`, 'info');
@@ -1465,6 +1461,12 @@ function updateHud(me) {
   document.getElementById('trap-overlay').classList.toggle('hidden', !trapped);
   if (trapped) document.getElementById('trap-tag').textContent = `BÄRENFALLE! (${me.trappedSec}s)`;
   renderFatesPanel(latestWorld.fates || [], latestWorld.players || []);
+  renderTeamBar(latestWorld.players || [], myId);
+  renderSkillBox(me);
+  trackExplored(controller.pos);
+  drawMap({ ...me, x: controller.pos.x, y: controller.pos.y, z: controller.pos.z, yaw: controller.yaw }, latestWorld.players || [], latestWorld.entities, latestWorld.pets);
+  // Night porter sees traps glow.
+  world.trapGlow = me.charId === 'nachtportier';
 
   const invOv = document.getElementById('invert-overlay');
   const isInv = me.alive && (me.invertSec || 0) > 0;
@@ -1537,7 +1539,7 @@ function updateHud(me) {
   document.getElementById('sanity-vignette').style.opacity = String(sanAlpha);
 
   // Inventory bar (DOM updated only on change)
-  const invSig = `${me.activeSlot}|` + (me.slots || []).map((s) => (s ? `${s.itemId}:${Math.round(s.battery || 0)}:${s.ammo ?? ''}:${s.reserve ?? ''}:${s.charges ?? ''}:${s.pages?.[0] ?? ''}` : 'empty')).join(',');
+  const invSig = `${me.activeSlot}|` + (me.slots || []).map((s) => (s ? `${s.itemId}:${Math.round(s.battery || 0)}:${s.ammo ?? ''}:${s.reserve ?? ''}:${s.charges ?? ''}:${s.pages?.[0] ?? ''}:${s.pageKinds?.[0] ?? ''}` : 'empty')).join(',');
   if (invSig !== lastInvSig) {
     lastInvSig = invSig;
     const invBar = document.getElementById('inventory-bar');
@@ -1561,7 +1563,9 @@ function updateHud(me) {
           // Next page of the book: only the code name, never the effect.
           const page = document.createElement('div');
           page.className = 'spell-page';
-          page.textContent = `»${s.pages[0]}«`;
+          // Archiv also sees whether the page helps, is silly or hurts.
+          const kind = { good: ' (hilft)', funny: ' (albern)', bad: ' (übel)' }[s.pageKinds?.[0]] || '';
+          page.textContent = `»${s.pages[0]}«${kind}`;
           page.title = `Nächste Seite: ${s.pages[0]}`;
           div.appendChild(page);
         }

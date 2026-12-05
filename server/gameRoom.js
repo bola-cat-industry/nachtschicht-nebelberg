@@ -43,8 +43,25 @@ import { clearFates, fatesForClient, hasFate, updateFates } from './fates.js';
 import { FURNACES, randomFloorSpot, setupMatchVariety } from './variety.js';
 import { interactDog, petsForClient, spawnDog, updatePets } from './pets.js';
 import {
+  applyCharacterAtStart,
+  canPick,
+  choosePerk,
+  defaultSettings,
+  difficultyOf,
+  hasModifier,
+  hasPerk,
+  offerPerks,
+  setCharacter,
+  skillState,
+  updateSettings,
+  updateSkills,
+  useSkill,
+} from './skills.js';
+import {
+  MOON_PHASES,
   createSpellState,
   getSpell,
+  getSpellKind,
   pickWallSpot,
   rollBookPages,
   rollBookSpell,
@@ -151,6 +168,8 @@ export class GameRoom {
     this.activeFurnace = 'term_garden_furnace';
     this.pets = [];
     this.cloneTimer = 0;
+    // Host settings from the lobby: difficulty and modifiers.
+    this.settings = defaultSettings();
     this.barricadedDoors = [];
     this.traps = [];
     // World state: slow-changing parts are only sent when they change, when
@@ -414,6 +433,10 @@ export class GameRoom {
       screamTimer: 0,
       screamTick: 0,
       slowTimer: 0,
+      charId: null,
+      ready: false,
+      skillCd: 0,
+      perks: [],
       isRat: false,
       ratCasterId: null,
       ratSelfLoveTimer: 0,
@@ -450,6 +473,7 @@ export class GameRoom {
     if (!this.hostId) this.hostId = id;
     this.players.set(id, player);
     this.sockets.set(id, ws);
+    if (isPlayingJoin) applyCharacterAtStart(this, player);
 
     this.sendTo(id, MSG.WELCOME, {
       playerId: id,
@@ -556,8 +580,11 @@ export class GameRoom {
         color: p.color,
         hat: p.hat,
         isHost: p.id === this.hostId,
+        charId: p.charId,
+        ready: p.ready,
       }));
     this.broadcast(MSG.ROOM_STATE, {
+      settings: this.settings,
       roomCode: this.code,
       phase: this.phase,
       presetId: this.presetId,
@@ -580,9 +607,27 @@ export class GameRoom {
         if (msg.presetId && MATCH_PRESETS[msg.presetId] && playerId === this.hostId) {
           this.presetId = msg.presetId;
         }
+        if (playerId === this.hostId) updateSettings(this, msg);
+        if (typeof msg.charId === 'string' && msg.charId !== p.charId) {
+          if (canPick(this, p, msg.charId)) {
+            setCharacter(p, msg.charId);
+            p.ready = false;
+          } else {
+            this.sendTo(p.id, MSG.ERROR, { message: 'Diesen Charakter hat schon jemand anderes.' });
+          }
+        }
+        if (typeof msg.ready === 'boolean') p.ready = msg.ready && Boolean(p.charId);
         this.broadcastRoomState();
         break;
       }
+
+      case MSG.USE_SKILL:
+        useSkill(this, p);
+        break;
+
+      case MSG.CHOOSE_PERK:
+        choosePerk(this, p, msg.perkId);
+        break;
 
       case MSG.LOCK_ROOM: {
         if (playerId !== this.hostId) return;
@@ -604,6 +649,16 @@ export class GameRoom {
 
       case MSG.START_MATCH: {
         if (playerId !== this.hostId || this.phase === 'playing') return;
+        {
+          // Everyone needs a character, and everyone except the host must be ready.
+          const waiting = [...this.players.values()].filter(
+            (pl) => !pl.disconnected && (!pl.charId || (!pl.ready && pl.id !== this.hostId))
+          );
+          if (waiting.length) {
+            this.sendTo(p.id, MSG.ERROR, { message: `Noch nicht bereit: ${waiting.map((w) => w.name).join(', ')}` });
+            return;
+          }
+        }
         this.startMatch();
         break;
       }
@@ -786,6 +841,7 @@ export class GameRoom {
     this.voiceClips = [];
     this.voiceClipsByPlayer.clear();
     this.spellState = createSpellState();
+    if (hasModifier(this, 'bloodMoon')) this.spellState.moon = MOON_PHASES.find((m) => m.id === 'blood');
     this.wallSpells = [];
     this.wallSpellIds.clear();
     this.forceFullState = true;
@@ -898,6 +954,7 @@ export class GameRoom {
       this.sendTo(p.id, MSG.SECRET_TIC, { tic, progress: 0, done: false });
       idx++;
     }
+    for (const p of this.players.values()) applyCharacterAtStart(this, p);
 
     this.broadcastRoomState();
     this.broadcast(MSG.CHAPTER_BANNER, {
@@ -1012,6 +1069,7 @@ export class GameRoom {
 
   resetToLobby() {
     this.stopLoop();
+    for (const pl of this.players.values()) pl.ready = false;
     clearFates(this);
     this.pets = [];
     this.phase = 'lobby';
@@ -1346,6 +1404,7 @@ export class GameRoom {
     if (p.screamTimer > 0) p.screamTimer = Math.max(0, p.screamTimer - dt);
     if (p.slowTimer > 0) p.slowTimer = Math.max(0, p.slowTimer - dt);
     this.updatePlayerMagic(p, dt);
+    updateSkills(this, p, dt);
     if (p.comboTimer > 0) {
       p.comboTimer = Math.max(0, p.comboTimer - dt);
       if (p.comboTimer <= 0) p.combo = 1;
@@ -1393,7 +1452,7 @@ export class GameRoom {
       p.stamina = Math.max(0, p.stamina - 22 * dt);
     } else {
       p.sprinting = false;
-      p.stamina = Math.min(100, p.stamina + 16 * dt);
+      p.stamina = Math.min(100, p.stamina + 16 * dt * (hasPerk(p, 'stamina') ? 1.4 : 1));
     }
 
     if (p.oilSlipTimer > 0) speed *= 0.4;
@@ -1442,7 +1501,7 @@ export class GameRoom {
     }
 
     // Check oil puddle slip for living players
-    if (p.alive && p.oilSlipTimer <= 0 && moving) {
+    if (p.alive && p.oilSlipTimer <= 0 && moving && p.charId !== 'reinigung') {
       const oil = this.oilPuddles.find(
         (o) => Math.hypot(o.x - p.x, o.z - p.z) < 1.1 && Math.abs(o.y - p.y) < 1.4
       );
@@ -1811,8 +1870,9 @@ export class GameRoom {
     }
   }
 
-  damagePlayer(p, dmg, entity, opts = {}) {
+  damagePlayer(p, rawDmg, entity, opts = {}) {
     if (!p.alive) return;
+    const dmg = Math.round(rawDmg * difficultyOf(this).enemyDmg * (hasPerk(p, 'tough') ? 0.85 : 1));
     p.hp = Math.max(0, p.hp - dmg);
     p.sanity = Math.max(0, p.sanity - (opts.ranged ? 6 : 15));
     p.stats.damageTaken += dmg;
@@ -1827,6 +1887,13 @@ export class GameRoom {
     }
 
     if (p.hp <= 0) this.handlePlayerDeath(p);
+  }
+
+  // Archiv sees what kind of spell sits on each book page.
+  withPageHints(slot) {
+    if (!slot?.pages || !this.spellState) return slot;
+    const pageKinds = slot.pages.map((name) => getSpellKind(this.spellState.idByName[name]));
+    return { ...slot, pageKinds };
   }
 
   // ---------------------------------------------------------- teleporter
@@ -1917,7 +1984,7 @@ export class GameRoom {
   hitBarricade(p, d, st) {
     if (!p.alive || p.isRat) return;
     const tool = p.slots[p.activeSlot]?.itemId;
-    const hits = tool === 'axe' ? 2 : 1;
+    const hits = (tool === 'axe' ? 2 : 1) * (p.charId === 'haustechnik' ? 2 : 1);
     st.barricade = Math.max(0, st.barricade - hits);
     const dx = d.axis === 'x' ? d.pos : d.center;
     const dz = d.axis === 'z' ? d.pos : d.center;
@@ -2058,8 +2125,12 @@ export class GameRoom {
 
   revivePlayer(target, reviver) {
     if (!target || target.alive) return false;
+    if (hasModifier(this, 'oneLife')) {
+      if (reviver) this.sendTo(reviver.id, MSG.EVENT_FEED, { text: 'Nur ein Leben: In dieser Runde kommt niemand zurück.', level: 'warn' });
+      return false;
+    }
     target.alive = true;
-    target.hp = 70;
+    target.hp = reviver?.charId === 'sanitaeter' ? 100 : 70;
     target.sanity = 65;
     target.hidingSpotId = null;
     if (reviver) {
@@ -2349,8 +2420,7 @@ export class GameRoom {
           (o) => !o.alive && Math.hypot(o.x - p.x, (o.y - p.y) * 1.3, o.z - p.z) < 3.2
         );
         if (ghost) {
-          this.revivePlayer(ghost, p);
-          p.slots[p.activeSlot] = null;
+          if (this.revivePlayer(ghost, p)) p.slots[p.activeSlot] = null;
         } else {
           this.sendTo(p.id, MSG.ERROR, { message: 'Kein gefallener Kollege in Reichweite!' });
         }
@@ -3342,6 +3412,7 @@ export class GameRoom {
     }
 
     this.quests.startAct(nextAct);
+    offerPerks(this);
     this.entities.syncForAct(nextAct);
     this.spawnCiviliansForAct(nextAct);
     if (this.spellState && Math.random() < 0.15 + this.spellState.moon.wallBonus * 0.5) {
@@ -3490,7 +3561,10 @@ export class GameRoom {
       coins: p.coins,
       score: p.score || 0,
       combo: p.combo || 1,
-      slots: p.slots,
+      slots: p.charId === 'archiv' ? p.slots.map((sl) => this.withPageHints(sl)) : p.slots,
+      charId: p.charId,
+      skill: skillState(this, p),
+      perks: p.perks || [],
       activeSlot: p.activeSlot,
       carryingHeavyId: p.carryingHeavyId,
       carryingQuestItems: p.carryingQuestItems,

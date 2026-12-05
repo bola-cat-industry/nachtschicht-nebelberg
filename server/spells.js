@@ -582,6 +582,10 @@ export function getSpell(id) {
   return BOOK_BY_ID[id] || WALL_BY_ID[id] || null;
 }
 
+export function getSpellKind(id) {
+  return getSpell(id)?.kind || null;
+}
+
 // ------------------------------------------------------- per-match state
 
 export function createSpellState() {

@@ -15,6 +15,8 @@ function playing(names = ['Max']) {
     room.addPlayer(ws, `p${i}`, name, `client-var-${i}0000`);
     return ws;
   });
+  // Fixed character without starting gear, so tests do not depend on chance.
+  for (const pl of room.players.values()) pl.charId ??= 'nachtportier';
   room.startMatch();
   room.stopLoop();
   room.entities.entities = [];
@@ -62,6 +64,8 @@ describe('every match is different', () => {
       const room = new GameRoom('M', () => {});
       rooms.push(room);
       room.addPlayer(fakeSocket(), 'p0', 'Max', 'client-mon-00000');
+      // Fixed character without starting gear, so tests do not depend on chance.
+      for (const pl of room.players.values()) pl.charId ??= 'nachtportier';
       room.startMatch();
       room.stopLoop();
       const h = room.entities.entities.find((e) => e.type === 'horcher');

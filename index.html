@@ -99,31 +99,49 @@
           <div id="mic-status-badge" class="mic-pill">Mikrofon wird geprüft…</div>
         </div>
 
-        <div class="lobby-grid">
-          <div class="lobby-col">
-            <h3>Deine Ausrüstung &amp; Look</h3>
-            <label>Farbe</label>
-            <select id="select-color"></select>
-            <label>Kopfbedeckung</label>
-            <select id="select-hat"></select>
-            <label>Mikrofon-Test</label>
-            <div class="meter-bg"><div id="lobby-mic-meter" class="meter-fill"></div></div>
-            <button id="btn-lobby-mute" class="btn-small">Mikrofon: AN</button>
-            <div id="host-settings" class="hidden">
-              <label>Schicht-Dauer (Host)</label>
-              <select id="select-preset"></select>
-            </div>
-          </div>
+        <div class="lobby-grid3">
+          <section class="lobby-col lobby-chars">
+            <h3><span class="step">1</span> Charakter wählen</h3>
+            <div id="char-grid" class="char-grid"></div>
+            <div id="char-detail" class="char-detail"></div>
+            <details class="look-box">
+              <summary>Aussehen ändern</summary>
+              <label>Farbe</label>
+              <select id="select-color"></select>
+              <label>Kopfbedeckung</label>
+              <select id="select-hat"></select>
+            </details>
+          </section>
 
-          <div class="lobby-col">
-            <h3>Schicht-Team (<span id="player-count">1</span>/<span id="player-max">10</span>)</h3>
+          <section class="lobby-col">
+            <h3><span class="step">2</span> Schicht-Team (<span id="player-count">1</span>/<span id="player-max">10</span>)</h3>
             <ul id="lobby-players" class="player-list"></ul>
-          </div>
+            <div class="mic-box">
+              <label>Mikrofon-Test</label>
+              <div class="meter-bg"><div id="lobby-mic-meter" class="meter-fill"></div></div>
+              <button id="btn-lobby-mute" class="btn-small">Mikrofon: AN</button>
+            </div>
+          </section>
+
+          <section class="lobby-col">
+            <h3><span class="step">3</span> Einstellungen</h3>
+            <div id="host-settings" class="hidden">
+              <label>Schicht-Dauer</label>
+              <select id="select-preset"></select>
+              <label>Schwierigkeit</label>
+              <select id="select-difficulty"></select>
+              <label>Zusatzregeln</label>
+              <div id="modifier-list" class="modifier-list"></div>
+            </div>
+            <div id="settings-view" class="settings-view"></div>
+          </section>
         </div>
 
         <div class="lobby-actions">
+          <button id="btn-ready" class="btn-primary btn-ready">BEREIT</button>
           <button id="btn-start-match" class="btn-primary hidden">SCHICHT STARTEN</button>
-          <p id="waiting-host-msg" class="muted">Warte darauf, dass der Host die Schicht startet…</p>
+          <p id="start-hint" class="muted"></p>
+          <p id="waiting-host-msg" class="muted hidden"></p>
         </div>
       </div>
     </div>
@@ -136,6 +154,15 @@
         <p class="subtitle">Du wurdest vom Host aus dem Raum entfernt.</p>
       </div>
     </div>
+  </div>
+
+  <div id="briefing-screen" class="screen-overlay briefing-screen hidden">
+    <div class="lobby-card briefing-card"></div>
+  </div>
+
+  <div id="map-overlay" class="map-overlay hidden">
+    <canvas id="map-canvas" width="760" height="420"></canvas>
+    <p class="muted">K schließt den Lageplan · Erkundete Räume sind beschriftet</p>
   </div>
 
   <!-- IN-GAME HUD -->
@@ -154,6 +181,7 @@
       <div id="hud-quests-mini" class="quests-mini"></div>
       <div class="hint-line">TAB: Tafel · E: Interagieren/Verstecken · F: Lampe · R: Nachladen · 1–6/Mausrad: Inventar · Q: Ablegen · V: Funk · T: Chat</div>
       <div id="hud-fates" class="fates-panel hidden"></div>
+      <div id="team-bar" class="team-bar hidden"></div>
     </div>
 
     <div class="hud-top-right">
@@ -180,7 +208,10 @@
 
     <div class="hud-bottom-center">
       <div id="bmovie-sub" class="bmovie-sub hidden"></div>
-      <div id="inventory-bar" class="inventory-bar"></div>
+      <div class="hud-action-row">
+        <div id="skill-box" class="skill-box hidden"></div>
+        <div id="inventory-bar" class="inventory-bar"></div>
+      </div>
     </div>
 
     <div id="ammo-box" class="ammo-box hidden">

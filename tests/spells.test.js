@@ -38,6 +38,8 @@ function playingRoom(names) {
     room.addPlayer(ws, id, name, `client-test-${i}000`);
     return { id, ws, get p() { return room.players.get(id); } };
   });
+  // Fixed character without starting gear, so tests do not depend on chance.
+  for (const pl of room.players.values()) pl.charId ??= 'nachtportier';
   room.startMatch();
   room.stopLoop();
   players.forEach((pl, i) => {

@@ -10,13 +10,13 @@
 **Nachtschicht: Haus Nebelberg** ist ein trashiges 3D-Co-op-Horrorspiel für bis zu **10 Leute** direkt im Browser, mit **3D-Voice-Chat nach Entfernung**, zufälligen Aufträgen und Retro-PS1-Optik. Eine Person startet den Server auf ihrem Rechner, alle anderen spielen über einen Link mit, ohne etwas zu installieren.
 
 <p align="center">
-  <img src="docs/screenshots/lobby.png" alt="Lobby mit drei Spielern: Raum-Code, Einladungslink kopieren, Raum abschließen und Entfernen-Knöpfe für den Host" width="720">
+  <img src="docs/screenshots/lobby.png" alt="Lobby mit drei Spalten: Charakterwahl, Schicht-Team mit Bereit-Status und Einstellungen des Hosts" width="720">
 </p>
 <p align="center">
   <img src="docs/screenshots/einladung.png" alt="Einladungsansicht: Name ist vorausgefüllt, ein Klick auf Beitreten" width="355">
   <img src="docs/screenshots/schicht-tafel.png" alt="Schicht-Tafel mit Haupt- und Nebenaufträgen im Spiel" width="355">
 </p>
-<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.8.0.</sub>
+<sub>Screenshots mit erfundenen Namen. Oben die Lobby aus Sicht des Hosts mit Charakterwahl, Team und Einstellungen, unten links die Ansicht für Eingeladene und rechts die Schicht-Tafel im Spiel. Aktuelle Version: 1.9.0.</sub>
 
 ## Inhalt
 
@@ -24,6 +24,7 @@
 - [Herunterladen und starten](#herunterladen-und-starten)
 - [Mit Freunden online spielen](#mit-freunden-online-spielen)
 - [Steuerung](#steuerung)
+- [Charaktere](#charaktere)
 - [Mit vielen Leuten spielen](#mit-vielen-leuten-spielen)
 - [Das Haus und seine Bewohner](#das-haus-und-seine-bewohner)
 - [Schicksalsfragen](#schicksalsfragen)
@@ -102,9 +103,28 @@ Anderen Port nutzen: `PORT=3001 npm run online`. Weitere Wege (Tailscale, festes
 | 1 bis 6 / Mausrad | Inventar-Platz wählen (6 Plätze) |
 | Q | Item ablegen |
 | V (halten) | Funkgerät / Intercom |
+| X | Fähigkeit des eigenen Charakters |
+| K | Lageplan der aktuellen Etage |
 | TAB | Schicht-Tafel (Aufträge) |
 | T | Textchat (falls jemand kein Mikrofon hat) |
 | ESC | Pause und Einstellungen (Grafik, Lautstärke, Mikrofon) |
+
+## Charaktere
+
+In der Lobby wählt jede Person einen von acht Charakteren. Jeder ist pro Team nur einmal da, solange noch welche frei sind (ab 9 Leuten gibt es Doppelte). Alle Charaktere haben eine passive Eigenschaft, eine Fähigkeit auf **X** und teils eigene Startausrüstung. Die Details stehen in der Lobby beim Darüberfahren.
+
+| Charakter | Fähigkeit (X) |
+|---|---|
+| Sicherheit | Blendlicht: betäubt Monster vor einem |
+| Sanitäter | Erste Hilfe: heilt alle in der Nähe |
+| Haustechnik | Tür verriegeln: hält eine Tür kurz dicht |
+| Nachtportier | Generalschlüssel: öffnet einmal pro Kapitel eine verbarrikadierte oder verriegelte Tür |
+| Reinigung | Seifenspur: legt rutschige Pfützen hinter sich |
+| Archiv | Entlarven: zeigt verkleidete Monster in der Nähe |
+| Küchenhilfe | Brotzeit: füllt Ausdauer und Nerven in der Nähe auf |
+| Rezeption | Durchsage: lockt die Monster der Etage in einen fernen Raum |
+
+Gestartet wird erst, wenn alle einen Charakter haben und auf **Bereit** gedrückt haben. Der Host legt außerdem Dauer, Schwierigkeit (Leicht, Normal, Albtraum) und Zusatzregeln fest (Blutmond erzwingen, keine sichere Lobby, nur ein Leben). Zu Beginn jedes neuen Kapitels wählt jede Person eine von zwei Verbesserungen.
 
 ## Mit vielen Leuten spielen
 
@@ -208,6 +228,7 @@ Die CI baut das Spiel bei jedem Push mit Node 22 und 24, prüft, ob der Server s
 ├── server/             # Node: Räume, Gegner-KI, Aufträge, Events (Start: server/index.js)
 │   ├── spells.js       # Zauber, Decknamen, Mondphasen, Wandinschriften
 │   ├── fates.js        # Lang anhaltende Schicksale mit Schuldigem
+│   ├── skills.js       # Charakter-Fähigkeiten, Verbesserungen, Schwierigkeit
 │   └── entities.js     # Monster-KI, Waffen, Springteufel
 ├── shared/             # Karte, Gegenstände und Netzwerk-Protokoll für beide Seiten
 ├── scripts/online.js   # npm run online: Build, Server mit Schlüssel, HTTPS-Tunnel, Einladungslink

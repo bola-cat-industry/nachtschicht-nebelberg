@@ -17,6 +17,8 @@ function playing(names = ['Max', 'Lena']) {
     room.addPlayer(ws, `p${i}`, name, `client-enemy-${i}000`);
     return ws;
   });
+  // Fixed character without starting gear, so tests do not depend on chance.
+  for (const pl of room.players.values()) pl.charId ??= 'nachtportier';
   room.startMatch();
   room.stopLoop();
   const ps = names.map((_, i) => room.players.get(`p${i}`));
